@@ -66,9 +66,9 @@ While it runs, `skull.py` serves a live view of what's going on inside the skull
 - **Conversation:** what Whisper heard (and how long that took), and what the skull says, appearing word by word as it speaks, with how long Claude took to start answering.
 - **The pipeline:** radar → mic array → Whisper → Claude → voice → servos, with the active stage lit up and live readings (mic level, jaw opening, where the head points).
 
-![The live monitor while the skull listens](../docs/images/live-monitor.jpg)
+![The live monitor while the skull answers a visitor](../docs/images/live-monitor.jpg)
 
-*The live monitor during a visit: the radar view from above with the visitor, the voice direction and where the head is pointing; the conversation so far; and each stage of the pipeline with its live readings.*
+*The live monitor during a visit: the radar view from above with the visitor and where the head is pointing; the conversation so far, with how long each step took; and each stage of the pipeline with its live readings.*
 
 It's one self-contained file (`monitor.html`, no internet needed) fed by Server-Sent Events from `/events`. The view is drawn from the audience's side: the skull at the top, facing you. If people move the wrong way on screen, press **M** to mirror it (the browser remembers). To show it on another device (a tablet, or a TV with its own browser), start `skull.py` with `--monitor-lan`; the log prints the address to open. `--monitor-port 0` (or `MONITOR_PORT = 0`) turns it off. The head-direction line needs the current ESP32 firmware, which sends `HEAD`.
 
