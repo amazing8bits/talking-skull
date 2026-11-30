@@ -150,6 +150,10 @@ The HS-488HB sits in the upper spine and turns the head through a 1/4" rod that 
 
 *The reSpeaker Flex Linear-4: the mic strip hot-glued across the collarbone, and the core board (with the white USB-C cable) inside the ribcage.*
 
+![Front view with the mic strip below the skull](images/mic-array-front.jpg)
+
+*From the front, the mic strip sits just below the skull, facing visitors.*
+
 - **Calibrate it** once it's in place, and again if it's moved or turned: `python skull.py --calibrate-doa --port ...`, then walk slowly across in front of the skull and back while talking.
 - **Not hearing itself:** the Mac plays the skull's voice *through the mic array* over USB (`--out-device ReSpeaker`), and the array's **3.5 mm output jack feeds the amp's input**. Because the array plays the voice itself, its echo cancellation has the exact reference signal and filters the skull's own voice out of what the mics pick up. As a second safeguard, `skull.py` also only listens while the skull isn't talking.
 - **Never** connect the amp's speaker outputs to the array. They're a bridged power output, not line level, and could damage it.
