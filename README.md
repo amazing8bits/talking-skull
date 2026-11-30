@@ -56,6 +56,12 @@ The ESP32 handles real-time work: servos, eyes, radar. The Mac handles AI and au
 | ![Neck drivetrain](docs/images/neck-drivetrain-installed.jpg) | ![Jaw linkage](docs/images/jaw-linkage.jpg) | ![Speaker and amp](docs/images/speaker-and-amp.jpg) |
 | Neck drivetrain: servo in the spine, rod in the aluminum tube, hub and beam in the skull | Jaw linkage: aluminum-wrapped lever and 2-56 ball link | 2" speaker in a printed bracket, and the TPA3116D2 amp |
 
+## Live monitor
+
+While it runs, the skull serves a behind-the-scenes page for the audience: what the radar sees, where voices come from, what it heard and is saying, and each stage from radar to servos. See [host/README.md](host/README.md#live-monitor).
+
+![The live monitor](docs/images/live-monitor.jpg)
+
 ## Building one
 
 The full build, including mechanical steps, calibration, tuning and troubleshooting, is in **[docs/build.md](docs/build.md)**.
