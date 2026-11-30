@@ -6,7 +6,7 @@
 | 1 | Waveshare ESP32-S3 N16R8 dev kit | Skull controller | 16 MB flash / 8 MB PSRAM; single USB-C port |
 | 1 | HLK-LD2450 24 GHz mmWave radar | Presence and position tracking | UART at 256000 baud; hot-glued to the front of the spine just below the ribcage, with a clear view of visitors; wires soldered to its 4 pads and spliced to DuPont connectors |
 | 2 | 1.28" GC9A01 round LCD, 240×240 SPI | Eyes | Pins RST, CS, DC, SDA, SCL, GND, VCC (no backlight pin) |
-| 2 | 35 mm acrylic lens (PMMA plano-convex condenser lens) | Eyes | One over each display. Found on AliExpress as "10 15 18 20 23 25 28 29 30 32 35 38 PMMA Plano Convex Acrylic Transparent Condenser Lens for Zoom LED Flashlight Bike Head Lamp" (choose the 35 mm size) |
+| 2 | Acrylic lens, **35.8 mm diameter × 12.7 mm height** (PMMA plano-convex condenser lens) | Eyes | One over each display. Found on AliExpress as "10 15 18 20 23 25 28 29 30 32 35 38 PMMA Plano Convex Acrylic Transparent Condenser Lens for Zoom LED Flashlight Bike Head Lamp". **Choose the 35.8 × 12.7 mm version**: the listing also has a flatter version of similar diameter, which doesn't look like an eyeball |
 | 1 | Hitec HS-65MG micro servo | Jaw | Ball-joint linkage to the jaw lever; one-piece printed bracket |
 | 1 | Hitec HS-488HB servo | Neck pan | No mechanical stops: use software limits |
 | 1 | Apple Mac mini M4, 16 GB | AI/audio host | Mains-powered, hidden near the skull |

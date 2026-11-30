@@ -45,7 +45,8 @@ The skull and jaw plastic floats in water and has a firm, glossy surface, which 
 
 ## 2. Eyes
 
-- Two 1.28" round GC9A01 displays sit behind the eye sockets, in the openings left by the skeleton's original LED eyes, each covered by a **35 mm acrylic lens** (a PMMA plano-convex condenser lens sold on AliExpress for LED flashlights; see the [parts list](../hardware/BOM.md)). The lens magnifies the image slightly and gives it a wet, rounded look.
+- Two 1.28" round GC9A01 displays sit behind the eye sockets, in the openings left by the skeleton's original LED eyes, each covered by an acrylic lens **35.8 mm in diameter and 12.7 mm tall** (a PMMA plano-convex condenser lens sold on AliExpress for LED flashlights; see the [parts list](../hardware/BOM.md)). The lens magnifies the image slightly and gives it a wet, rounded look.
+- **The lens height matters.** A flatter lens of about the same diameter was tried first and didn't read as an eyeball. The 12.7 mm dome gives the rounded shape.
 - **Lenses:** each lens is stuck to the face of its display with a few **small strips of double-sided tape** around the edge, keeping the tape off the visible part of the screen. The displays are then hot-glued in behind the sockets.
 - Both displays share SPI clock, data, DC and reset; each has its own chip select. The pins are in [`wiring.md`](../hardware/wiring.md).
 - **Both displays are installed upside down** because that's the only way they fit behind the sockets. The firmware accounts for it by rotating both panels 180° (`tft.setRotation(2)` in `setupEyes()`), so if you mount yours right side up, change that to `setRotation(0)`. They run at 20 MHz SPI on jumper wires; short wires may handle 40 MHz.
