@@ -26,7 +26,7 @@ A skull that splits into halves, and existing eye openings (for example from LED
 
 ![The finished skull on the bench](images/skull-assembled.jpg)
 
-*The finished build on the bench: eye displays behind acrylic lenses, and the reSpeaker XVF3800 mic array resting on the chest.*
+*An early bench build: eye displays behind acrylic lenses, and the original circular reSpeaker XVF3800 mic array resting on the chest. It was later replaced by the two-part linear reSpeaker Flex (see [Mic array](#6-mic-array)).*
 
 ![The two skull halves opened up and cleared out](images/skull-halves-prepped.jpg)
 
@@ -143,8 +143,13 @@ The HS-488HB sits in the upper spine and turns the head through a 1/4" rod that 
 
 ## 6. Mic array
 
-- **Mic:** a Seeed **reSpeaker Flex XVF3800 (Linear-4)** connects to the Mac over USB. Its USB firmware sends 6 channels: the processed voice plus the four individual mics, which the skull uses to tell who is talking (see the [host README](../host/README.md#turning-toward-whoever-is-talking)). The round reSpeaker XVF3800 4-mic bare board also works, but ships with I2S firmware: flash Seeed's **6-channel USB** firmware (`..._16k6ch.bin`) first.
-- **Where it goes:** **on top of the ribcage in open air**, on the body (not the turning head), with its row of mics running **left to right** across the skull. Four mics in a line can't tell front from back, so the skull assumes voices come from the front. Inside the ribcage, echoes off the ribs scrambled the timing between mics, and the skull couldn't tell where a voice came from.
+- **Mic:** a Seeed **reSpeaker Flex XVF3800 (Linear-4)** connects to the Mac over USB. It comes as **two boards joined by a flexible ribbon cable**: a slim strip with the four mics in a row, and a separate core board with the XVF3800 processor, USB-C and the 3.5 mm jack. Its USB firmware sends 6 channels: the processed voice plus the four individual mics, which the skull uses to tell who is talking (see the [host README](../host/README.md#turning-toward-whoever-is-talking)).
+- **Why not the round board:** the build started with the circular reSpeaker XVF3800 4-mic array. Inside the ribcage it didn't work correctly, and the board was too big to mount anywhere else on the skeleton. Its 360° pickup wasn't needed either, since visitors are always in front. The two-part Flex lets the small mic strip sit out in the open while the core board hides in the chest. (The round board still works in other builds; it ships with I2S firmware, so flash Seeed's **6-channel USB** firmware, `..._16k6ch.bin`, first.)
+- **Where it goes:** the **mic strip is hot-glued to the collarbone**, on top of the ribcage in open air, on the body (not the turning head), with its row of mics running **left to right** across the skull. The **core board is hot-glued inside the ribcage**, connected to the strip by the ribbon cable. Four mics in a line can't tell front from back, so the skull assumes voices come from the front. Inside the ribcage, echoes off the ribs scrambled the timing between mics, and the skull couldn't tell where a voice came from.
+![Linear mic strip glued to the collarbone, core board inside the ribcage](images/mic-array-collarbone.jpg)
+
+*The reSpeaker Flex Linear-4: the mic strip hot-glued across the collarbone, and the core board (with the white USB-C cable) inside the ribcage.*
+
 - **Calibrate it** once it's in place, and again if it's moved or turned: `python skull.py --calibrate-doa --port ...`, then walk slowly across in front of the skull and back while talking.
 - **Not hearing itself:** the Mac plays the skull's voice *through the mic array* over USB (`--out-device ReSpeaker`), and the array's **3.5 mm output jack feeds the amp's input**. Because the array plays the voice itself, its echo cancellation has the exact reference signal and filters the skull's own voice out of what the mics pick up. As a second safeguard, `skull.py` also only listens while the skull isn't talking.
 - **Never** connect the amp's speaker outputs to the array. They're a bridged power output, not line level, and could damage it.

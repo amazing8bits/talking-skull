@@ -10,7 +10,7 @@
 | 1 | Hitec HS-65MG micro servo | Jaw | Ball-joint linkage to the jaw lever; one-piece printed bracket |
 | 1 | Hitec HS-488HB servo | Neck pan | No mechanical stops: use software limits |
 | 1 | Apple Mac mini M4, 16 GB | AI/audio host | Mains-powered, hidden near the skull |
-| 1 | Seeed Studio reSpeaker XVF3800 USB Microphone Array, bare board | Microphone | Connected to the Mac over USB; `--in-device ReSpeaker` matches it by name |
+| 1 | Seeed Studio reSpeaker Flex XVF3800 Linear-4 | Microphone | Two boards joined by a ribbon cable: the linear mic strip is hot-glued to the collarbone, the core board inside the ribcage. Connected to the Mac over USB. Replaced the circular reSpeaker XVF3800, which didn't work correctly inside the ribcage and was too big to mount elsewhere |
 | 1 | TPA3116D2 amplifier board | Audio amp | Next to the Mac, powered by the 12 V adapter below |
 | 1 | MEAN WELL GSM36U12-P1J (12 V, 3 A, 36 W wall adapter) | Amp power | |
 | 1 | 5 × 20 mm glass fuse, 3 A fast-blow, in an inline screw-type holder | Amp protection | On the 12 V line to the amp. From a 5×20 mm inline holder and assorted fast-blow fuse kit. A 3 A slow-blow is the drop-in swap if the fast-blow ever pops at power-on |
