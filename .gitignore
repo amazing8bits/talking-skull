@@ -2,6 +2,9 @@
 .env
 secrets.h
 
+# Per-build calibration (python skull.py --calibrate-doa)
+host/doa_calibration*
+
 # Python
 __pycache__/
 *.pyc

@@ -8,6 +8,8 @@ It was built into a plastic Halloween skeleton for trick-or-treaters on Hallowee
 
 **Highlights**
 - **Notices you before you speak.** A 24 GHz mmWave radar tracks up to three people. When someone steps into range, the eyes wake up with a blink, the head turns to follow them, and the skull greets them.
+- **Shows its work.** A live web page for the audience shows what the radar sees, where a voice is coming from, what the skull heard and what it's saying, word by word.
+- **Looks at whoever is talking.** With a group in front of it, the skull works out which person spoke from the tiny time differences between its four microphones and turns its head to them.
 - **Real conversation.** Speech is transcribed on the Mac with Whisper, so no audio leaves the house. Claude writes the replies in character, and the skull starts speaking as soon as the first sentence arrives instead of waiting for the whole answer.
 - **Family-friendly by design.** The persona is spooky-fun but never frightening or mean, compliments costumes extravagantly, and never asks for names, addresses or other personal details.
 - **Jaw that actually talks.** The jaw opens once per syllable, wider for louder ones, and moves slightly ahead of the audio to make up for servo travel time.
@@ -29,7 +31,7 @@ It was built into a plastic Halloween skeleton for trick-or-treaters on Hallowee
 
 1. The **LD2450 mmWave radar** spots a visitor and reports their position.
 2. The **ESP32-S3** wakes the eyes, turns the neck to track the visitor, and tells the Mac someone is there.
-3. The **Mac mini** greets the visitor, listens through the reSpeaker XVF3800 mic array, transcribes with Whisper, gets a reply from Claude, and speaks it.
+3. The **Mac mini** greets the visitor, listens through the reSpeaker Flex XVF3800 mic array, transcribes with Whisper, gets a reply from Claude, and speaks it. With several visitors, the delays between the array's four mics show who is talking, and the head turns to them.
 4. While the skull speaks, the Mac streams jaw positions to the ESP32 over USB serial. Jaw sync uses per-syllable peak/valley detection with a little servo lead time, so syllables don't blur together.
 5. The eyes change behavior with the conversation (idle, listening, thinking, speaking): gaze tracking, saccades, blinks and pupil size. The eye artwork is original and generated procedurally by [`tools/eyegen`](tools/eyegen/).
 
@@ -64,7 +66,7 @@ The full build, including mechanical steps, calibration, tuning and troubleshoot
 - HLK-LD2450 24 GHz mmWave radar
 - 2× 1.28" GC9A01 round 240×240 LCDs (eyes)
 - Hitec HS-65MG (jaw) and HS-488HB (neck)
-- M4 Mac mini, Seeed Studio reSpeaker XVF3800 USB mic array (bare board), TPA3116D2 amp, Peerless PLS-P830983 2" 4 Ω driver
+- M4 Mac mini, Seeed Studio reSpeaker Flex XVF3800 Linear-4 USB mic array, TPA3116D2 amp, Peerless PLS-P830983 2" 4 Ω driver
 - Mains power throughout, no battery: Triad WSU060-4000 6 V 4 A adapter for the servos, MEAN WELL GSM36U12-P1J 12 V 3 A adapter (fused at 3 A) for the amp, and the ESP32 powered over USB from the Mac
 
 Full details are in [`hardware/BOM.md`](hardware/BOM.md) and [`hardware/wiring.md`](hardware/wiring.md).

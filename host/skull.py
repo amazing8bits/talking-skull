@@ -12,6 +12,8 @@ Quick tests:
     python skull.py --link none             # press Enter to fake the radar trigger
     python skull.py --link serial --port /dev/cu.usbmodem1101
     python skull.py --link udp --esp-ip 192.168.1.50
+    python skull.py --calibrate-doa --port /dev/cu.usbmodem1101   # once: lets the head turn to whoever talks
+    Live behind-the-scenes monitor for the audience: open http://localhost:8765 in a browser while it runs
 
 Modes (say it to the skull, or pick one at startup with --mode):
     "switch to presenter mode"   Bob, a friendly teacher who explains how the skull was built:
@@ -20,18 +22,26 @@ Modes (say it to the skull, or pick one at startup with --mode):
 
 ESP32 line protocol (plain text, one message per line, \n terminated):
     ESP32 -> Mac:  PRESENCE 1      someone in range      PRESENCE 0   nobody
+                   TARGETS a:d ...                       angle (deg) and distance (mm) of each person, ~5x a second
+                   MOVING 1 / MOVING 0                   the neck started / stopped turning (servo noise: mics ignored)
     Mac -> ESP32:  EYES 1 / EYES 0                       eyes on / off
                    STATE IDLE|LISTEN|THINK|SPEAK         lets the eyes act alive
                    JAW n                                 n = 0 (closed) .. 255 (wide open), ~30x per second
                    LOOK name                             eye artwork: glow (skull mode) or hazel (presenter)
+                   FOCUS deg / FOCUS OFF                 look at the person at that radar angle (who's talking)
+                   NECK deg / TRACK                      hold the neck still (calibration) / back to following
 """
 
 import argparse
+import itertools
+import json
+import math
 import os
 import queue
 import random
 import re
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -48,6 +58,7 @@ import sounddevice as sd
 # Settings you will most likely want to change
 # ----------------------------------------------------------------------------
 CLAUDE_MODEL = "claude-haiku-5-5"        # fastest; try "claude-sonnet-5-5" for wittier answers
+MAX_REPLY_TOKENS = 400                   # hard cap on a reply (the prompts ask for 1 to 4 short sentences)
 WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo"   # "mlx-community/whisper-tiny" if you want it even faster
 SAY_VOICE = "Ralph"                      # run `say -v '?'` to list voices. Ralph/Fred/Daniel all work
 SAY_RATE = 165                           # words per minute
@@ -56,6 +67,21 @@ PITCH_DROP = 0.92                        # 1.0 = normal; <1 makes the voice deep
 CLARITY = True                           # clean up the skull voice for the 2" speaker (see clarify())
 CLARITY_HIGHPASS_HZ = 180                # cut bass below this: the speaker can't play it, it only eats amp power
 CLARITY_PRESENCE_DB = 6.0                # boost around 3 kHz, where consonants (t, s, k) carry the words
+
+# Live monitor: a web page showing the radar, where voices come from, what the skull heard and what it says,
+# for people watching. Open http://localhost:8765 (or the Mac's address with --monitor-lan). 0 turns it off.
+MONITOR_PORT = 8765
+
+# Turning toward whoever is talking: while listening, the tiny time differences between the mic array's four raw
+# mics say where the voice comes from, that picks which radar target is speaking, and the ESP32 turns the head
+# to them (FOCUS). Needs Seeed's 6-channel firmware on the array and a one-time calibration:
+#   python skull.py --calibrate-doa --port /dev/cu.usbmodem...
+# Without one, the head simply follows the closest person, as before.
+SPEAKER_TRACKING = True
+DOA_CALIBRATION_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "doa_calibration.json")
+DOA_GATE_DEG = 15                        # the voice must come within this many degrees of a person (widened if the
+                                         # calibration found the direction less accurate than that)
+DOA_MARGIN_DEG = 10                      # ...and be at least this much closer to them than to anyone else
 MAX_TURNS = 20                           # safety cap; normally a chat ends when they stop talking or walk away
 REWAKE_SECS = 12                         # if the same person is still standing there after goodbye, wake again after this
 LISTEN_TIMEOUT = 8.0                     # seconds to wait for someone to start talking
@@ -122,7 +148,8 @@ Next stop: Maker Faire Philadelphia. Normally you are a theatrical villain skull
 - How a conversation works: a 24 gigahertz mmWave radar (HLK-LD2450) on the spine notices someone walking up and tracks \
 up to three people. Your eyes wake up, your head turns toward them, and you greet them. A far-field microphone array \
 listens, Whisper turns the speech into text right on the Mac (no audio leaves the building), Claude from Anthropic \
-writes the reply, and the Mac's built-in text-to-speech says it, starting as soon as the first sentence is ready.
+writes the reply, and the Mac's built-in text-to-speech says it, starting as soon as the first sentence is ready. \
+With several people, the tiny time differences between the array's four mics show who is talking, and your head turns to them.
 - The brain is an M4 Mac mini running Python, hidden nearby (not inside the skull). Inside, an ESP32-S3 microcontroller handles the real-time \
 jobs: radar, neck, jaw and eyes. They talk over a USB cable with simple text messages, like "JAW 200", 50 times a second.
 - Jaw: a Hitec HS-65MG micro servo with a ball-link rod. It opens once per syllable, wider for louder ones, and moves \
@@ -167,6 +194,105 @@ FRAME_SAMPLES = SAMPLE_RATE * FRAME_MS // 1000
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+class Monitor:
+    """The live behind-the-scenes page (monitor.html): skull.py serves it and pushes what happens to every open
+    browser as Server-Sent Events (one JSON object per event, with "kind"). A browser that connects late gets the
+    current state and the recent conversation first. With no browser open, emit() just keeps the latest state."""
+    STICKY = ("config", "mode", "state", "presence", "targets", "head", "focus")   # latest value is the state
+    CHAT = ("visitor", "heard", "say", "bye")                                    # replayed to late browsers
+
+    def __init__(self):
+        self.clients = []
+        self.lock = threading.Lock()
+        self.last = {}
+        self.chat = deque(maxlen=40)
+        self.running = False
+
+    def start(self, port, lan=False):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        page = os.path.join(os.path.dirname(os.path.abspath(__file__)), "monitor.html")
+        monitor = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                if self.path.split("?")[0] in ("/", "/index.html"):
+                    with open(page, "rb") as f:
+                        body = f.read()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                elif self.path == "/events":
+                    monitor._stream(self)
+                else:
+                    self.send_error(404)
+
+        try:
+            server = ThreadingHTTPServer(("0.0.0.0" if lan else "127.0.0.1", port), Handler)
+        except OSError as e:
+            log(f"Live monitor off: port {port} is busy ({e.strerror})")
+            return
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.running = True
+        where = f"http://localhost:{port}"
+        if lan:
+            try:
+                ip = subprocess.run(["ipconfig", "getifaddr", "en0"], capture_output=True, text=True).stdout.strip()
+                if ip:
+                    where += f" (other devices: http://{ip}:{port})"
+            except OSError:
+                pass
+        log(f"Live monitor: {where}")
+
+    def emit(self, kind, **data):
+        data["kind"] = kind
+        data["t"] = round(time.time(), 3)
+        msg = json.dumps(data)
+        with self.lock:
+            if kind in self.STICKY:
+                self.last[kind] = msg
+            elif kind in self.CHAT:
+                self.chat.append(msg)
+            for q in self.clients:
+                if q.qsize() < 500:              # a stalled browser misses events rather than piling them up
+                    q.put(msg)
+
+    def _stream(self, handler):
+        handler.send_response(200)
+        handler.send_header("Content-Type", "text/event-stream")
+        handler.send_header("Cache-Control", "no-store")
+        handler.end_headers()
+        q = queue.Queue()
+        with self.lock:
+            backlog = [json.dumps({"kind": "hello", "t": round(time.time(), 3)})]
+            backlog += list(self.chat) + list(self.last.values())
+            self.clients.append(q)
+        try:
+            for msg in backlog:
+                handler.wfile.write(f"data: {msg}\n\n".encode())
+            handler.wfile.flush()
+            while True:
+                try:
+                    handler.wfile.write(f"data: {q.get(timeout=15)}\n\n".encode())
+                except queue.Empty:
+                    handler.wfile.write(b": still here\n\n")   # keeps the connection from timing out
+                handler.wfile.flush()
+        except OSError:                         # browser closed or went away
+            pass
+        finally:
+            with self.lock:
+                self.clients.remove(q)
+
+
+MONITOR = Monitor()
 
 
 # ----------------------------------------------------------------------------
@@ -235,15 +361,22 @@ def pick_british_voice(preferred):
 # Link to the ESP32 (serial, UDP, or nothing)
 # ----------------------------------------------------------------------------
 class Link:
-    def __init__(self, mode, port=None, baud=115200, esp_ip=None, udp_port=4210):
+    def __init__(self, mode, port=None, baud=115200, esp_ip=None, udp_port=4210, keyboard=True):
         self.mode = mode
         self.presence = threading.Event()
+        self.targets = []              # [(angle deg, distance mm)] of people in the radar zone (TARGETS)
+        self.targets_at = 0.0
+        self._target_log = deque()     # (time, targets) for the last few seconds
         self.manual = False            # True when the last trigger came from the keyboard
+        self.quiet = False             # True: don't log the ESP32's status lines
+        self.neck_moving = False       # MOVING 1/0 from the ESP32: the servo is noisy to the mics while it turns
+        self.neck_still_at = 0.0
         self._serial = None
         self._sock = None
         self._esp_addr = (esp_ip, udp_port) if esp_ip else None
         self.udp_port = udp_port
         self._last_jaw = None
+        self._jaw_shown_at = 0.0
         if mode == "serial":
             import serial  # pyserial
             self._serial = serial.Serial(port, baud, timeout=0.1)
@@ -253,11 +386,15 @@ class Link:
             self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             self._sock.bind(("0.0.0.0", udp_port))   # ESP32 sends PRESENCE to this port
             threading.Thread(target=self._read_udp, daemon=True).start()
-        if mode != "off":   # Enter always fakes a visitor, handy for testing even with the ESP32 connected
+        if mode != "off" and keyboard:   # Enter always fakes a visitor, handy for testing with the ESP32 connected
             threading.Thread(target=self._read_keyboard, daemon=True).start()
         # mode "off": no link at all (used by --text, which reads the keyboard itself)
 
     def send(self, msg):
+        if msg.startswith("STATE "):
+            MONITOR.emit("state", state=msg[6:].lower())
+        elif msg.startswith("FOCUS ") and msg[6:].lstrip("-").isdigit():
+            MONITOR.emit("focus", deg=float(msg[6:]))
         data = (msg + "\n").encode()
         try:
             if self._serial:
@@ -272,15 +409,62 @@ class Link:
         if value != self._last_jaw:
             self._last_jaw = value
             self.send(f"JAW {value}")
+            if value == 0 or time.time() - self._jaw_shown_at > 0.05:   # the monitor needs 20 Hz, not 50
+                self._jaw_shown_at = time.time()
+                MONITOR.emit("jaw", open=round(value / 255, 2))
+
+    def fresh_targets(self, max_age=1.0):
+        """People the radar sees right now, or [] if the last TARGETS line is stale."""
+        return self.targets if time.time() - self.targets_at < max_age else []
+
+    def recent_targets(self, window=1.5):
+        """People seen in the last `window` s, each at their latest angle. The radar loses people who stand still
+        for a moment, so someone talking may be missing from the latest TARGETS line."""
+        kept, now = [], time.time()
+        for t, targets in reversed(list(self._target_log)):
+            if now - t > window:
+                break
+            for a, d in targets:
+                if all(abs(a - k[0]) > 8 for k in kept):
+                    kept.append((a, d))
+        return kept
+
+    def neck_busy(self, settle=0.25):
+        """True while the neck turns, and for `settle` s after (creaks and servo hum fade)."""
+        return self.neck_moving or time.time() - self.neck_still_at < settle
 
     def _handle(self, line):
         line = line.strip().upper()
-        if line:
+        if line in ("MOVING 1", "MOVING 0"):
+            self.neck_moving = line == "MOVING 1"
+            if not self.neck_moving:
+                self.neck_still_at = time.time()
+            return
+        if line.startswith("HEAD "):           # where the head points, with every TARGETS line
+            try:
+                MONITOR.emit("head", deg=float(line[5:]))
+            except ValueError:
+                pass
+            return
+        if line.startswith("TARGETS"):         # ~5 a second: keep, don't log
+            try:
+                self.targets = [(float(a), int(d)) for a, d in (p.split(":") for p in line.split()[1:])]
+                self.targets_at = time.time()
+                MONITOR.emit("targets", people=self.targets)
+                self._target_log.append((self.targets_at, self.targets))
+                while self._target_log and self.targets_at - self._target_log[0][0] > 3:
+                    self._target_log.popleft()
+            except ValueError:
+                pass
+            return
+        if line and not self.quiet:
             log("ESP32:", line)
         if line == "PRESENCE 1":
             self.presence.set()
+            MONITOR.emit("presence", on=True)
         elif line == "PRESENCE 0":
             self.presence.clear()
+            MONITOR.emit("presence", on=False)
 
     def _read_serial(self):
         buf = b""
@@ -321,13 +505,89 @@ class Link:
 # ----------------------------------------------------------------------------
 # Speech to text: mic + WebRTC VAD + Whisper on MLX
 # ----------------------------------------------------------------------------
+class SpeechGate:
+    """Speech detector for 30 ms frames: the VAD must say speech AND the frame must be clearly louder than the
+    background (tracked continuously), so crowd noise, music or wind doesn't count."""
+
+    def __init__(self):
+        import webrtcvad
+        self.vad = webrtcvad.Vad(VAD_AGGRESSIVENESS)
+        self.noise = 300.0                    # background RMS, carried between turns
+
+    def __call__(self, frame):
+        rms = float(np.sqrt(np.mean(np.frombuffer(frame, dtype=np.int16).astype(np.float32) ** 2)))
+        speech = rms > max(self.noise * SPEECH_OVER_NOISE, 150.0) and self.vad.is_speech(frame, SAMPLE_RATE)
+        if not speech and rms < self.noise * 3:      # learn the background from non-speech frames
+            self.noise = 0.95 * self.noise + 0.05 * rms
+        return speech
+
+
+def mic_channels(device):
+    """Input channels to open: 6 when the mic array runs the 6-channel firmware (raw mics on 3-6), else 1."""
+    try:
+        return 6 if sd.query_devices(device, "input")["max_input_channels"] >= 6 else 1
+    except (ValueError, sd.PortAudioError):
+        return 1
+
+
+def setup_mic_array():
+    """Get the reSpeaker XVF3800 (round 4-mic board or reSpeaker Flex, circular or linear) ready for speaker tracking:
+    - read where its mics are (AEC_MIC_ARRAY_GEO, resid 33 cmd 74) into MIC_XY_MM, so the direction maths fits
+      the board that's plugged in;
+    - on the round board's 6-channel firmware, channels 3-6 carry the mics BEFORE the mic gain, a voice only a few
+      steps of the 16-bit scale above silence: too coarse to time. Switch them to the amplified mics
+      (AUDIO_MGR_OP_CH3..CH6, resid 35 cmd 28-31, value (category 3, mic)); the timing is unchanged, and the array
+      forgets it when unpowered, so it's set at every start. The Flex firmware has no such switch (it answers
+      "unknown command") and its raw mics are loud enough as they are.
+    Returns True if the board was found."""
+    global MIC_XY_MM, _AZ_LAG_INDEX
+    try:
+        import libusb_package
+        dev = libusb_package.find(idVendor=0x2886, custom_match=lambda d: d.idProduct in (0x001A, 0x0022))
+        if dev is None:
+            raise RuntimeError("reSpeaker XVF3800 not found on USB")
+
+        def read(resid, cmd, n):
+            for _ in range(50):
+                r = dev.ctrl_transfer(0xC0, 0, 0x80 | cmd, resid, n + 1, 1000)
+                if r[0] != 64:                       # 64 = busy, ask again
+                    return r[0], bytes(r[1:n + 1])
+                time.sleep(0.005)
+            return 64, b""
+
+        status, geo = read(33, 74, 48)
+        if status == 0:
+            xyz = struct.unpack("<12f", geo)
+            MIC_XY_MM = [(round(xyz[3 * m] * 1000, 1), round(xyz[3 * m + 1] * 1000, 1)) for m in range(4)]
+            _AZ_LAG_INDEX = None
+        if read(35, 28, 2)[0] == 0:                  # the round board's mic-channel switch exists
+            for mic, cmd in enumerate((28, 29, 30, 31)):
+                dev.ctrl_transfer(0x40, 0, cmd, 35, bytes([3, mic]), 1000)    # vendor OUT: write a parameter
+        return True
+    except Exception as e:
+        log("Couldn't set up the mic array over USB (speaker tracking will be poor):", e)
+        return False
+
+
+def split_frame(frame, channels):
+    """(processed mono 16-bit bytes, raw mics as float32 (samples, 4) or None) from one interleaved block."""
+    if channels == 1:
+        return frame, None
+    a = np.frombuffer(frame, dtype=np.int16).reshape(-1, channels)
+    return a[:, 0].tobytes(), a[:, RAW_MICS].astype(np.float32)
+
+
 class Ears:
     def __init__(self, device=None):
-        import webrtcvad
         import mlx_whisper
-        self.vad = webrtcvad.Vad(VAD_AGGRESSIVENESS)
+        self.gate = SpeechGate()
         self.whisper = mlx_whisper
         self.device = device
+        self.channels = mic_channels(device)
+        self.direction = None
+        if self.channels == 6 and SPEAKER_TRACKING:
+            setup_mic_array()
+            self.direction = VoiceDirection()
         log("Loading Whisper model (first run downloads it)...")
         self.whisper.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32), path_or_hf_repo=WHISPER_MODEL)
         log("Whisper ready.")
@@ -349,21 +609,24 @@ class Ears:
         frames = []
         start = time.time()
         speech_start = None
-        noise = getattr(self, "_noise", 300.0)   # background RMS, carried between turns
-        with sd.RawInputStream(samplerate=SAMPLE_RATE, blocksize=FRAME_SAMPLES, channels=1,
+        n_frames = 0
+        with sd.RawInputStream(samplerate=SAMPLE_RATE, blocksize=FRAME_SAMPLES, channels=self.channels,
                                dtype="int16", device=self.device, callback=cb):
             while True:
                 try:
                     frame = q.get(timeout=0.5)
                 except queue.Empty:
                     continue
-                if len(frame) != FRAME_SAMPLES * 2:
+                if len(frame) != FRAME_SAMPLES * 2 * self.channels:
                     continue
-                rms = float(np.sqrt(np.mean(np.frombuffer(frame, dtype=np.int16).astype(np.float32) ** 2)))
-                loud = rms > max(noise * SPEECH_OVER_NOISE, 150.0)
-                is_speech = loud and self.vad.is_speech(frame, SAMPLE_RATE)
-                if not is_speech:                    # learn the background from non-speech frames
-                    noise = 0.95 * noise + 0.05 * rms if rms < noise * 3 else noise
+                frame, mics = split_frame(frame, self.channels)
+                is_speech = self.gate(frame)
+                if self.direction:
+                    self.direction.add(mics, is_speech)
+                n_frames += 1
+                if n_frames % 3 == 0:            # mic level for the monitor, ~11 a second
+                    rms = float(np.sqrt(np.mean(np.frombuffer(frame, dtype=np.int16).astype(np.float32) ** 2)))
+                    MONITOR.emit("level", db=round(20 * math.log10(rms / 32768 + 1e-9), 1), speech=is_speech)
                 if not speaking:
                     pre_roll.append(frame)
                     voiced_run = voiced_run + 1 if is_speech else 0
@@ -372,7 +635,6 @@ class Ears:
                         speech_start = time.time()
                         frames.extend(pre_roll)
                     elif time.time() - start > timeout:
-                        self._noise = noise
                         return None
                 else:
                     frames.append(frame)
@@ -383,8 +645,7 @@ class Ears:
                     if len(frames) * FRAME_MS / 1000 >= MAX_UTTERANCE:
                         why = "max length - background noise may be too loud"
                         break
-        self._noise = noise
-        log(f"recorded {time.time() - speech_start:.1f}s, ended by {why} (background level {noise:.0f})")
+        log(f"recorded {time.time() - speech_start:.1f}s, ended by {why} (background level {self.gate.noise:.0f})")
         audio = np.frombuffer(b"".join(frames), dtype=np.int16).astype(np.float32) / 32768.0
         return audio
 
@@ -393,6 +654,423 @@ class Ears:
                                          condition_on_previous_text=False, temperature=0.0)
         text = result.get("text", "").strip()
         return None if text.lower() in HALLUCINATIONS else text
+
+
+# ----------------------------------------------------------------------------
+# Who is talking: time delays between the array's mics, matched to the radar's people
+# ----------------------------------------------------------------------------
+# The array's own direction reading doesn't work in a quiet room: its auto gain lifts the background hiss until
+# its speech detector fires on it and the direction points at the hiss. So we work it out ourselves from the
+# individual mics (6-channel firmware: channels 1-2 processed audio, 3-6 the four mics; setup_mic_array() reads
+# where the mics sit and, on the round board, switches to their amplified versions), only on frames our own
+# speech gate passes, and never while the neck is turning (the servo is as loud as a voice to the mics). The array needs open air around it: inside the
+# plastic ribcage, echoes off the ribs scramble the timing.
+RAW_MICS = slice(2, 6)
+MIC_PAIRS = list(itertools.combinations(range(4), 2))
+NFFT = 512
+MAX_LAG = 6.0               # samples; the mics are < 10 cm apart, so a sound reaches them < 5 samples apart at 16 kHz
+LAG_STEPS = 16              # sub-sample steps in the delay curves
+VOICE_BAND = (300.0, 3500.0)
+
+
+class VoiceDirection:
+    """GCC-PHAT on every mic pair. Each 30 ms speech frame becomes 6 cross-spectra, kept for WINDOW seconds.
+    curves() turns the recent speech into one "delay curve" per pair, peaking at how many samples later the voice
+    reached one mic than the other; board_azimuth() then finds the direction that explains those delays.
+    (Subtracting the background measured between words made it worse: those frames still hold the ends of words.)"""
+    WINDOW = 0.6
+
+    def __init__(self):
+        self.window = np.hanning(FRAME_SAMPLES).astype(np.float32)
+        f = np.fft.rfftfreq(NFFT, 1 / SAMPLE_RATE)
+        self.band = (f >= VOICE_BAND[0]) & (f <= VOICE_BAND[1])
+        self.recent = deque()
+        self.lock = threading.Lock()
+        self.ignore = None          # callable: True while the mics can't be trusted (the neck is turning)
+        self._i, self._j = [p[0] for p in MIC_PAIRS], [p[1] for p in MIC_PAIRS]
+
+    def spectra(self, mics):
+        X = np.fft.rfft(mics.T * self.window, NFFT)
+        return X[self._i] * np.conj(X[self._j])          # (6 pairs, bins)
+
+    def add(self, mics, speech):
+        """Feed one frame of mics, (samples, 4), and whether it's speech."""
+        if not speech or (self.ignore and self.ignore()):
+            return
+        c = self.spectra(mics)
+        now = time.time()
+        with self.lock:
+            self.recent.append((now, c))
+            while self.recent and now - self.recent[0][0] > self.WINDOW:
+                self.recent.popleft()
+
+    def curves(self, min_frames=5):
+        """Delay curves for the last WINDOW s of speech, or None if there's too little of it."""
+        with self.lock:
+            now = time.time()
+            while self.recent and now - self.recent[0][0] > self.WINDOW:
+                self.recent.popleft()
+            if len(self.recent) < min_frames:
+                return None
+            total = sum(c for _, c in self.recent)
+        return self.gcc(total)
+
+    def gcc(self, total):
+        """(6 pairs, lags) delay curves from summed cross-spectra; 1.0 = every frequency agrees on that delay."""
+        g = total / (np.abs(total) + 1e-12)
+        g[:, ~self.band] = 0
+        m = NFFT * LAG_STEPS
+        cc = np.fft.irfft(g, m, axis=1) * (m / (2 * self.band.sum()))
+        k = int(MAX_LAG * LAG_STEPS)
+        return np.concatenate([cc[:, -k:], cc[:, :k + 1]], axis=1)
+
+
+MIC_XY_MM = [(33.3, -33.3), (33.3, 33.3), (-33.3, 33.3), (-33.3, -33.3)]   # round board; setup_mic_array() reads the real one
+SOUND_MPS = 343.0
+_AZ_LAG_INDEX = None
+_AZ_GRID = None
+
+
+def wrap180(d):
+    return (np.asarray(d, float) + 180.0) % 360.0 - 180.0
+
+
+def search_directions(p):
+    """Board directions (deg) to try. Mics in a straight line can't tell a sound from its mirror image across the
+    line (both reach the mics with the same delays), so then only one side of the line is searched: mount a
+    linear array with its line running left-right across the skull, and in front of it is that side."""
+    centered = p - p.mean(axis=0)
+    _, sv, vt = np.linalg.svd(centered)
+    if sv[1] < 1e-3 * sv[0]:                         # collinear
+        along = np.degrees(np.arctan2(vt[0][1], vt[0][0]))
+        return (along + np.arange(181)) % 360.0
+    return np.arange(360.0)
+
+
+def board_azimuth(curves):
+    """(direction around the board in deg, fit 0..1): the direction whose mic-pair delays, worked out from
+    the board's geometry, best match the measured delay curves (SRP-PHAT). fit 1 = every pair peaks there."""
+    global _AZ_LAG_INDEX, _AZ_GRID
+    if _AZ_LAG_INDEX is None:
+        p = np.array(MIC_XY_MM) / 1000
+        _AZ_GRID = search_directions(p)
+        az = np.radians(_AZ_GRID)
+        u = np.stack([np.cos(az), np.sin(az)], 1)
+        lags = np.stack([-(p[i] - p[j]) @ u.T for i, j in MIC_PAIRS], 1) / SOUND_MPS * SAMPLE_RATE   # (dirs, pairs)
+        _AZ_LAG_INDEX = np.round((lags + MAX_LAG) * LAG_STEPS).astype(int)
+    score = curves[np.arange(len(MIC_PAIRS)), _AZ_LAG_INDEX].mean(axis=1)
+    best = int(np.argmax(score))
+    return float(_AZ_GRID[best]), float(score[best] / (curves.max(axis=1).mean() + 1e-9))
+
+
+def fit_direction_line(radar, board):
+    """Fit board direction = slope * radar angle + offset (the board can sit rotated, flipped, or a little off the
+    radar's spot). Returns (slope, offset, typical error in radar degrees)."""
+    radar, board = np.asarray(radar, float), np.asarray(board, float)
+    best = None
+    for sign in (1, -1):                                  # flipped boards turn the other way
+        off = np.degrees(np.angle(np.mean(np.exp(1j * np.radians(board - sign * radar)))))
+        r = wrap180(board - sign * radar - off)
+        if best is None or np.median(np.abs(r)) < best[0]:
+            best = (np.median(np.abs(r)), sign * radar + off + r)
+    slope, offset = np.polyfit(radar, best[1], 1)
+    err = np.median(np.abs(wrap180(board - (slope * radar + offset)))) / max(abs(slope), 1e-3)
+    return float(slope), float(offset % 360.0), float(err)
+
+
+class DirectionMap:
+    """The calibration: which direction around the board a voice comes from, for a person at a radar angle."""
+
+    def __init__(self, slope, offset, error_deg=None):
+        self.slope, self.offset, self.error_deg = slope, offset, error_deg
+
+    @classmethod
+    def load(cls, path=DOA_CALIBRATION_FILE):
+        import json
+        try:
+            with open(path) as f:
+                cal = json.load(f)
+            return cls(float(cal["slope"]), float(cal["offset"]), cal.get("error_deg"))
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def radar_angle(self, heard):
+        """The radar angle a voice heard from board direction `heard` comes from."""
+        return float(wrap180(heard - self.offset)) / self.slope
+
+    def mismatch(self, heard, radar_deg):
+        """How far (in radar degrees) a voice heard from board direction `heard` is from a person at radar_deg."""
+        return abs(float(wrap180(heard - (self.slope * radar_deg + self.offset)))) / abs(self.slope)
+
+    def gate(self):
+        return max(DOA_GATE_DEG, 2 * (self.error_deg or 0))
+
+
+class SpeakerTracker:
+    """While the skull is listening, works out who is talking and tells the ESP32 to look at them.
+
+    Five times a second: find the direction of the last 0.6 s of speech and pick the person the radar has seen in
+    the last 1.5 s whose voice would come from there, if they're within the gate and clearly closer than anyone
+    else. If the radar sees nobody there (it loses people who stand still), turn to where the voice comes from
+    anyway. Either way it has to agree twice in a row. (The radar also runs a second or two behind people who
+    are walking; visitors talking mostly stand.)"""
+    POLL_HZ = 5
+    MIN_FIT = 0.6
+    RADAR_FOV_DEG = 60
+
+    def __init__(self, direction, direction_map, link):
+        self.direction, self.map, self.link = direction, direction_map, link
+        self.active = False
+        self.heard = None           # (radar angle, fit) of the latest voice direction, for the monitor
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _decide(self):
+        """(angle to look at, how) or (None, why not)."""
+        curves = self.direction.curves()
+        if curves is None:
+            return None, None                        # not enough speech yet
+        heard, fit = board_azimuth(curves)
+        self.heard = (self.map.radar_angle(heard), fit)
+        if fit < self.MIN_FIT:
+            return None, "unclear"
+        targets = self.link.recent_targets()
+        scored = sorted((self.map.mismatch(heard, a), a) for a, _ in targets)
+        if scored and scored[0][0] <= self.map.gate():
+            err, angle = scored[0]
+            if len(scored) > 1 and scored[1][0] - err < DOA_MARGIN_DEG:
+                return None, "between two people"
+            return angle, f"the person at {angle:.0f} deg (voice within {err:.0f} deg of them, {len(targets)} people)"
+        angle = self.map.radar_angle(heard)
+        if abs(angle) > self.RADAR_FOV_DEG:
+            return None, "off to the side"
+        return angle, f"someone at {angle:.0f} deg the radar isn't seeing (voice only, {len(targets)} people)"
+
+    def _run(self):
+        candidate, streak, focus, sent_at = None, 0, None, 0.0
+        tally = {}
+        while True:
+            time.sleep(1 / self.POLL_HZ)
+            if not self.active:
+                if tally:                            # one line per question: what the tracker made of it
+                    log("(who's talking: " + ", ".join(f"{k} {v}x" for k, v in tally.items()) + ")")
+                    tally = {}
+                candidate, streak = None, 0
+                continue
+            self.heard = None
+            angle, how = self._decide()
+            if how is None:
+                continue
+            if self.heard:
+                MONITOR.emit("voice", deg=round(self.heard[0], 1), fit=round(self.heard[1], 2),
+                             person=None if angle is None else round(angle, 1),
+                             why=how if angle is None else ("radar" if how.startswith("the person") else "voice only"))
+            if angle is None:
+                tally[how] = tally.get(how, 0) + 1
+                continue
+            tally["matched"] = tally.get("matched", 0) + 1
+            now = time.time()
+            streak = streak + 1 if candidate is not None and abs(angle - candidate) < 10 else 1
+            candidate = angle
+            changed = focus is None or abs(angle - focus) > 10
+            if streak >= 2 and (changed or now - sent_at > 3):   # refresh every 3 s while they keep talking
+                if changed:
+                    log(f"Talking: {how}")
+                self.link.send(f"FOCUS {angle:.0f}")
+                focus, sent_at = angle, now
+
+
+def start_speaker_tracking(link, ears):
+    if not SPEAKER_TRACKING or link.mode != "serial" or ears is None:
+        return None
+    if ears.direction is None:
+        log("Speaker tracking off: the mic isn't sending raw mic channels (the reSpeaker needs Seeed's 6-channel firmware)")
+        return None
+    direction_map = DirectionMap.load()
+    if direction_map is None:
+        log("Speaker tracking off: not calibrated yet (python skull.py --calibrate-doa --port ...)")
+        return None
+    log(f"Speaker tracking on (turns to a talker when their voice comes within {direction_map.gate():.0f} deg of them)")
+    ears.direction.ignore = link.neck_busy
+    return SpeakerTracker(ears.direction, direction_map, link)
+
+
+def pick_walker(frames, speech_only=True, near_mm=300):
+    """Choose the person who is walking in each calibration frame. The radar sometimes also reports a second
+    target that stays in one spot (a reflection, or someone sitting at the desk). Every target position gets a
+    "crowding" score: the share of all positions seen within near_mm of it. A standing target piles up in one
+    place and scores high; the walker spreads out and scores low. Returns [(frame index, radar angle)] for the
+    frames (only the speech frames, unless speech_only is False) where the walker is clear."""
+    pos = np.array([[d * math.sin(math.radians(a)), d * math.cos(math.radians(a))]
+                    for f in frames for a, d in f["targets"]]).reshape(-1, 2)
+    if not len(pos):
+        return []
+
+    def crowding(a, d):
+        p = np.array([d * math.sin(math.radians(a)), d * math.cos(math.radians(a))])
+        return float((np.hypot(*(pos - p).T) < near_mm).mean())
+
+    picked = []
+    for i, f in enumerate(frames):
+        if (speech_only and not f["speech"]) or not f["targets"]:
+            continue
+        if len(f["targets"]) == 1:
+            picked.append((i, f["targets"][0][0]))
+            continue
+        scored = sorted((crowding(a, d), a) for a, d in f["targets"])
+        if scored[0][0] < 0.6 * scored[1][0]:     # one target is clearly the one moving around
+            picked.append((i, scored[0][1]))
+    return picked
+
+
+def voice_chunks(vd, picked, spectra, frames, n=15):
+    """Direction of each ~0.45 s stretch of calibration speech: [(mid time, board direction)]."""
+    out = []
+    for k in range(0, len(picked) - n + 1, n // 2):
+        chunk = picked[k:k + n]
+        if frames[chunk[-1][0]]["t"] - frames[chunk[0][0]]["t"] > n * FRAME_MS / 1000 * 3:
+            continue                                  # not one stretch of talking
+        heard, fit = board_azimuth(vd.gcc(sum(spectra[i] for i, _ in chunk)))
+        if fit >= SpeakerTracker.MIN_FIT:
+            out.append((float(np.mean([frames[i]["t"] for i, _ in chunk])), heard))
+    return out
+
+
+def fit_calibration(chunks, track):
+    """Fit the line, also finding how far the radar runs behind (its tracking smooths people's motion by a second
+    or two, which matters while walking). Then check: fit on one half of the walk, measure on the other.
+    Returns (radar delay s, slope, offset, typical error deg, chunks used) or None."""
+    t, board = np.array(chunks).T
+    T, RA = np.array(track).T
+    best = None
+    for delay in np.arange(0.0, 3.01, 0.125):
+        use = t + delay <= T[-1]
+        if use.sum() < 20:
+            continue
+        radar = np.interp(t[use] + delay, T, RA)
+        slope, offset, err = fit_direction_line(radar, board[use])
+        if best is None or err < best[3]:
+            best = (delay, slope, offset, err)
+    if best is None:
+        return None
+    delay = best[0]
+    use = t + delay <= T[-1]
+    t, board, radar = t[use], board[use], np.interp(t[use] + delay, T, RA)
+    mid, errors = np.median(t), []
+    for a, b in ((t < mid, t >= mid), (t >= mid, t < mid)):
+        if np.ptp(radar[a]) < 20:
+            return None
+        slope, offset, _ = fit_direction_line(radar[a], board[a])
+        errors += list(np.abs(wrap180(board[b] - (slope * radar[b] + offset))) / abs(slope))
+    return delay, best[1], best[2], float(np.median(errors)), len(t)
+
+
+def find_mic_array(device):
+    """The 6-channel mic array's input device (the given one, or the first reSpeaker/XVF with 6 inputs)."""
+    if device is not None:
+        return device if mic_channels(device) == 6 else None
+    for i, d in enumerate(sd.query_devices()):
+        if d["max_input_channels"] >= 6 and any(k in d["name"].lower() for k in ("respeaker", "xvf")):
+            return i
+    return None
+
+
+def calibrate_doa(port, device=None, seconds=60):
+    """One person walks slowly across the front of the skull while talking. Each speech frame's mic-pair delays
+    are tagged with where the radar sees them, averaged in 5 degree steps, checked against each other (first
+    half of the walk against the second) and saved to DOA_CALIBRATION_FILE. Ctrl-C ends early."""
+    import json
+    dev = find_mic_array(device)
+    if dev is None:
+        sys.exit("No 6-channel mic array found. The reSpeaker needs Seeed's 6-channel firmware "
+                 "(respeaker_xvf3800_usb_dfu_firmware_v2.1.1_16k6ch.bin); see host/README.md.")
+    if not setup_mic_array():
+        sys.exit("Calibration needs to reach the mic array over USB (pyusb).")
+    link = Link("serial", port=port, keyboard=False)
+    link.quiet = True
+    link.send("NECK 0")          # hold the head still: the neck servo is as loud as a voice to the mics
+    gate, vd = SpeechGate(), VoiceDirection()
+    print(f"""
+Speaker direction calibration ({seconds} s; press Ctrl-C to finish early).
+  1. Make sure you're the only person in front of the skull, and the room is quiet.
+  2. Start at one side, about 1 to 2 m away, and walk SLOWLY across to the other side and back,
+     talking the whole time (count out loud, read something). Cover the whole area visitors stand in.
+""", flush=True)
+    for n in range(10, 0, -1):
+        print(f"Starting in {n}...", flush=True)
+        time.sleep(1)
+    link.send("NECK 0")          # again, in case the ESP32 was still starting up
+    print("GO: walk and talk. (The head stays still during calibration.)", flush=True)
+    q = queue.Queue()
+    frames, spectra, raw = [], {}, []
+    end, last = time.time() + seconds, 0.0
+    try:
+        with sd.RawInputStream(samplerate=SAMPLE_RATE, blocksize=FRAME_SAMPLES, channels=6, dtype="int16",
+                               device=dev, callback=lambda indata, n, t, st: q.put(bytes(indata))):
+            while time.time() < end:
+                try:
+                    block = q.get(timeout=0.5)
+                except queue.Empty:
+                    continue
+                if len(block) != FRAME_SAMPLES * 12:
+                    continue
+                raw.append(block)
+                frame, mics = split_frame(block, 6)
+                speech = gate(frame)
+                if speech:
+                    spectra[len(frames)] = vd.spectra(mics)
+                vd.add(mics, speech)
+                frames.append({"t": round(time.time(), 3), "speech": speech, "targets": link.fresh_targets()})
+                if time.time() - last >= 5:
+                    last = time.time()
+                    seen = ", ".join(f"{a:.0f} deg {d / 1000:.1f} m" for a, d in frames[-1]["targets"]) or "nobody"
+                    print(f"  {end - time.time():3.0f} s left, speech {len(spectra) * FRAME_MS / 1000:4.1f} s, "
+                          f"radar sees: {seen}", flush=True)
+    except KeyboardInterrupt:
+        print("\nStopped early; using what was collected.", flush=True)
+    finally:
+        link.send("TRACK")       # give the neck back to the radar
+        time.sleep(0.2)
+    # keep the recording so the calibration can be re-worked without walking again
+    base = DOA_CALIBRATION_FILE.replace(".json", "_raw")
+    with wave.open(base + ".wav", "wb") as w:
+        w.setnchannels(6)
+        w.setsampwidth(2)
+        w.setframerate(SAMPLE_RATE)
+        w.writeframes(b"".join(raw))
+    with open(base + ".json", "w") as f:
+        json.dump(frames, f)
+    finish_calibration(vd, frames, spectra, base)
+
+
+def finish_calibration(vd, frames, spectra, base):
+    import json
+    picked = pick_walker(frames)
+    track = [(frames[i]["t"], a) for i, a in pick_walker(frames, speech_only=False)]
+    chunks = voice_chunks(vd, picked, spectra, frames)
+    angles = [a for _, a in picked]
+    print(f"\n{len(picked) * FRAME_MS / 1000:.1f} s of speech with the radar seeing you"
+          + (f", from {min(angles):.0f} to {max(angles):.0f} deg." if angles else "."))
+    if len(chunks) < 20 or not angles or max(angles) - min(angles) < 30:
+        sys.exit(f"Not enough to go on: walk across at least twice, further to each side, talking the whole time. "
+                 f"Nothing was saved (the recording is in {base}.wav).")
+    fit = fit_calibration(chunks, track)
+    if fit is None:
+        sys.exit("Couldn't check the accuracy: walk across at least twice, talking the whole time. Nothing was saved.")
+    delay, slope, offset, err, used = fit
+    print(f"The radar runs {delay:.1f} s behind you while you walk (allowed for).")
+    print(f"Accuracy check (fit on one half of the walk, tested on the other): typically within {err:.0f} deg.")
+    if not 0.5 <= abs(slope) <= 1.6:
+        sys.exit(f"The voice direction doesn't move with you as expected ({abs(slope):.2f} deg per deg), so nothing "
+                 "was saved. Is the mic array boxed in (it needs open air above it) or tilted?")
+    if err > 15:
+        sys.exit("That's too rough to tell people apart, so nothing was saved. Try again in a quieter moment, "
+                 f"talking at a normal level, and make sure nothing covers the mic array. The recording is in {base}.wav.")
+    with open(DOA_CALIBRATION_FILE, "w") as f:
+        json.dump({"slope": round(slope, 4), "offset": round(offset, 2), "error_deg": round(err, 1),
+                   "radar_delay_s": delay, "chunks": used, "created": time.strftime("%Y-%m-%d %H:%M")}, f, indent=1)
+    gate = DirectionMap(slope, offset, err).gate()
+    print(f"Saved {DOA_CALIBRATION_FILE}. Speaker tracking turns on the next time skull.py starts; it will turn\n"
+          f"to a talker when their voice comes within {gate:.0f} deg of them and nobody else is that close.")
 
 
 # ----------------------------------------------------------------------------
@@ -639,8 +1317,8 @@ class Brain:
         full = ""
         buf = ""
         try:
-            with self.client.messages.stream(model=CLAUDE_MODEL, max_tokens=200, system=self.mode.prompt,
-                                             messages=self.history) as stream:
+            with self.client.messages.stream(model=CLAUDE_MODEL, max_tokens=MAX_REPLY_TOKENS,
+                                             system=self.mode.prompt, messages=self.history) as stream:
                 for chunk in stream.text_stream:
                     full += chunk
                     buf += chunk
@@ -649,34 +1327,45 @@ class Brain:
                         s = clean_for_speech(s)
                         if s:
                             yield s
+                cut_off = stream.get_final_message().stop_reason == "max_tokens"
         except Exception as e:
             log("Claude error:", e)
             self.history.pop()
             yield self.mode.error_line
             return
-        tail = clean_for_speech(buf)
-        if tail:
-            yield tail
+        if cut_off:                       # ran out of room mid-sentence: don't say half a sentence
+            log("(reply hit the length limit; skipped the unfinished sentence)")
+            full = full[:len(full) - len(buf)]
+        else:
+            tail = clean_for_speech(buf)
+            if tail:
+                yield tail
         self.history.append({"role": "assistant", "content": full.strip() or "..."})
 
 
 # ----------------------------------------------------------------------------
 # Main loop
 # ----------------------------------------------------------------------------
-def speak_stream(sentences, mouth, link):
-    """Synthesize the next sentence while the current one plays, so there are no gaps."""
+def speak_stream(sentences, mouth, link, started=None):
+    """Synthesize the next sentence while the current one plays, so there are no gaps. `started`: when the reply
+    was asked for, so the monitor can show how long the first sentence took."""
     link.send("STATE SPEAK")
     q = queue.Queue(maxsize=2)
 
     def producer():
         for s in sentences:
             log("SKULL:", s)
-            q.put(mouth.synth(s))
+            q.put((s, mouth.synth(s)))
         q.put(None)
 
     threading.Thread(target=producer, daemon=True).start()
+    first = True
     while (item := q.get()) is not None:
-        mouth.play(*item)
+        text, (audio, sr, jaw_audio) = item
+        MONITOR.emit("say", text=text, mode=mouth.mode.name, secs=round(len(audio) / sr, 2),
+                     wait=round(time.time() - started, 1) if first and started else None)
+        first = False
+        mouth.play(audio, sr, jaw_audio)
 
 
 def set_mode(mode, mouth, brain, link):
@@ -685,6 +1374,7 @@ def set_mode(mode, mouth, brain, link):
     brain.reset()                        # a new persona starts a fresh conversation
     link.send(f"LOOK {mode.look}")
     log(f"Mode: {mode.name} (voice {mode.voice}, eyes {mode.look})")
+    MONITOR.emit("mode", name=mode.name)
     return mode
 
 
@@ -694,10 +1384,15 @@ def run(args):
         if PRESENTER.voice is None:
             log("WARNING: no British voice installed, presenter mode will use", SKULL.voice)
             PRESENTER.voice = SKULL.voice
+    if args.monitor_port:
+        MONITOR.start(args.monitor_port, lan=args.monitor_lan)
     link = Link("off" if args.text else args.link, port=args.port, esp_ip=args.esp_ip, udp_port=args.udp_port)
     mouth = Mouth(link, device=args.out_device)
     brain = Brain()
     ears = None if args.text else Ears(device=args.in_device)
+    tracker = start_speaker_tracking(link, ears)
+    MONITOR.emit("config", claude=CLAUDE_MODEL, whisper=WHISPER_MODEL.split("/")[-1],
+                 tracking=tracker is not None, radar=link.mode == "serial")
 
     link.send("EYES 0")
     link.send("STATE IDLE")
@@ -713,6 +1408,7 @@ def run(args):
             if link.manual:
                 link.presence.clear()     # keyboard trigger is one-shot
         log("Visitor!")
+        MONITOR.emit("visitor")
         brain.reset()
         link.send(f"LOOK {mode.look}")   # again, in case the ESP32 restarted since
         link.send("EYES 1")
@@ -726,8 +1422,13 @@ def run(args):
             link.send("STATE LISTEN")
             if args.text:
                 heard = input("you> ").strip() or None
+                MONITOR.emit("heard", text=heard or "", secs=0, length=0)
             else:
+                if tracker:
+                    tracker.active = True        # turn toward whoever starts talking
                 audio = ears.record()
+                if tracker:
+                    tracker.active = False
                 if audio is None:
                     log("(no speech)")
                     break
@@ -735,6 +1436,8 @@ def run(args):
                 t = time.time()
                 heard = ears.transcribe(audio)
                 log(f"HEARD ({time.time() - t:.1f}s):", heard)
+                MONITOR.emit("heard", text=heard or "", secs=round(time.time() - t, 1),
+                             length=round(len(audio) / SAMPLE_RATE, 1))
             if not heard:
                 misses += 1
                 if misses <= 2:
@@ -751,9 +1454,10 @@ def run(args):
                     speak_stream([mode.switch_line], mouth, link)
                 continue
             link.send("STATE THINK")
-            speak_stream(brain.reply_stream(heard), mouth, link)
+            speak_stream(brain.reply_stream(heard), mouth, link, started=time.time())
 
         speak_stream([random.choice(mode.goodbyes)], mouth, link)
+        MONITOR.emit("bye")
         link.send("STATE IDLE")
         link.send("EYES 0")
         # wait for the group to leave so the same people don't retrigger it right away
@@ -785,12 +1489,23 @@ def main():
     p.add_argument("--udp-port", type=int, default=4210)
     p.add_argument("--text", action="store_true", help="type instead of using the mic")
     p.add_argument("--cooldown", type=float, default=5.0, help="seconds before the next visitor can trigger it")
+    p.add_argument("--calibrate-doa", action="store_true",
+                   help="calibrate turning toward whoever is talking (needs --port; walk and talk in front of the skull)")
+    p.add_argument("--monitor-port", type=int, default=MONITOR_PORT,
+                   help=f"port for the live monitor page (default {MONITOR_PORT}; 0 = off)")
+    p.add_argument("--monitor-lan", action="store_true",
+                   help="let other devices on the network open the monitor (a tablet or TV next to the skull)")
     p.add_argument("--mode", choices=list(MODES), default="skull",
                    help='mode at startup; say "switch to presenter mode" / "switch to skull mode" to change it')
     args = p.parse_args()
 
     if args.list_devices:
         print(sd.query_devices())
+        return
+    if args.calibrate_doa:
+        if not args.port:
+            sys.exit("--calibrate-doa needs --port (the ESP32's radar is half of the calibration)")
+        calibrate_doa(args.port, args.in_device)
         return
     if not os.environ.get("ANTHROPIC_API_KEY"):
         sys.exit("Set ANTHROPIC_API_KEY first:  export ANTHROPIC_API_KEY=sk-ant-...")

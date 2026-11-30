@@ -143,7 +143,9 @@ The HS-488HB sits in the upper spine and turns the head through a 1/4" rod that 
 
 ## 6. Mic array
 
-- **Mic:** the Seeed reSpeaker XVF3800 bare board is hot-glued to the front of the ribcage and connects to the Mac over USB. It ships with I2S firmware, so flash the **USB firmware** first, or it won't show up on the Mac. The mic openings are on the back (logo) side, so that side has to face the visitors.
+- **Mic:** a Seeed **reSpeaker Flex XVF3800 (Linear-4)** connects to the Mac over USB. Its USB firmware sends 6 channels: the processed voice plus the four individual mics, which the skull uses to tell who is talking (see the [host README](../host/README.md#turning-toward-whoever-is-talking)). The round reSpeaker XVF3800 4-mic bare board also works, but ships with I2S firmware: flash Seeed's **6-channel USB** firmware (`..._16k6ch.bin`) first.
+- **Where it goes:** **on top of the ribcage in open air**, on the body (not the turning head), with its row of mics running **left to right** across the skull. Four mics in a line can't tell front from back, so the skull assumes voices come from the front. Inside the ribcage, echoes off the ribs scrambled the timing between mics, and the skull couldn't tell where a voice came from.
+- **Calibrate it** once it's in place, and again if it's moved or turned: `python skull.py --calibrate-doa --port ...`, then walk slowly across in front of the skull and back while talking.
 - **Not hearing itself:** the Mac plays the skull's voice *through the mic array* over USB (`--out-device ReSpeaker`), and the array's **3.5 mm output jack feeds the amp's input**. Because the array plays the voice itself, its echo cancellation has the exact reference signal and filters the skull's own voice out of what the mics pick up. As a second safeguard, `skull.py` also only listens while the skull isn't talking.
 - **Never** connect the amp's speaker outputs to the array. They're a bridged power output, not line level, and could damage it.
 
@@ -186,6 +188,7 @@ Follow the [host README](../host/README.md) and [firmware README](../firmware/sk
 | Point the eyes | `GAZE 50 -20` |
 | Switch eye artwork | `LOOK HAZEL`, then `LOOK GLOW` |
 | Neck by hand / back to tracking | `NECK -20`, then `TRACK` |
+| Calibrate turning toward the talker | `python skull.py --calibrate-doa --port ...` |
 
 The ESP32 prints a status line every 2 seconds (radar frames, whether someone is in the zone, eye frame rate) and repeats its `PRESENCE` state, so the Mac recovers if it starts late.
 

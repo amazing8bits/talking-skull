@@ -5,3 +5,5 @@ mlx-whisper
 anthropic
 pyserial
 scipy
+pyusb
+libusb-package

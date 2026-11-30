@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inside the Skull</title>
+<!-- Live behind-the-scenes view of the talking skull. Served by skull.py (http://localhost:8765), fed by its
+     /events stream. Self-contained: no internet needed. Keys: M mirrors left/right, F goes full screen. -->
+<style>
+  :root {
+    --bg: #09090c;
+    --panel: #121218;
+    --panel-2: #191921;
+    --line: #2a2a35;
+    --text: #ece8e1;
+    --muted: #8f8a98;
+    --faint: #55515e;
+    --red: #ff3b30;          /* the skull: its eyes, its head direction, its words */
+    --red-soft: rgba(255, 59, 48, 0.14);
+    --amber: #ffb020;        /* people the radar sees */
+    --cyan: #3fd0ff;         /* sound: voices and the mics */
+    --cyan-soft: rgba(63, 208, 255, 0.13);
+    --violet: #b48cff;       /* thinking */
+    --green: #43d17a;
+    --radius: 16px;
+    --fs: clamp(14px, 1.05vw, 26px);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: radial-gradient(ellipse at 30% 0%, #1a0d10 0%, var(--bg) 55%) fixed, var(--bg);
+    color: var(--text);
+    font: 400 var(--fs)/1.35 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    gap: 1.1em;
+    padding: 1.1em 1.4em 1.2em;
+    overflow: hidden;
+  }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* ---------- header ---------- */
+  header { display: flex; align-items: center; gap: 1.2em; min-width: 0; }
+  .title { flex: 1; min-width: 0; }
+  .title h1 { margin: 0; font-size: 2.1em; letter-spacing: 0.06em; font-weight: 800; text-transform: uppercase; }
+  .title h1 span { color: var(--red); text-shadow: 0 0 18px rgba(255, 59, 48, 0.55); }
+  .title p { margin: 0.1em 0 0; color: var(--muted); font-size: 1.05em; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 0.6em; white-space: nowrap;
+    padding: 0.55em 1.1em; border-radius: 999px; background: var(--panel); border: 1px solid var(--line);
+    font-weight: 600;
+  }
+  .chip small { color: var(--muted); font-weight: 500; font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.08em; }
+  #state { font-size: 1.35em; padding: 0.5em 1.2em; }
+  #state .dot { width: 0.7em; height: 0.7em; border-radius: 50%; background: var(--faint); }
+  body[data-state="listen"] #state { border-color: var(--cyan); }
+  body[data-state="listen"] #state .dot { background: var(--cyan); box-shadow: 0 0 14px var(--cyan); animation: pulse 1s infinite; }
+  body[data-state="think"] #state { border-color: var(--violet); }
+  body[data-state="think"] #state .dot { background: var(--violet); box-shadow: 0 0 14px var(--violet); animation: pulse 0.6s infinite; }
+  body[data-state="speak"] #state { border-color: var(--red); }
+  body[data-state="speak"] #state .dot { background: var(--red); box-shadow: 0 0 14px var(--red); animation: pulse 0.35s infinite; }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+
+  /* ---------- main ---------- */
+  main { display: grid; grid-template-columns: 1.12fr 1fr; gap: 1.1em; min-height: 0; }
+  .panel {
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    border: 1px solid var(--line); border-radius: var(--radius);
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  }
+  .panel h2 {
+    margin: 0; padding: 0.8em 1.1em 0.2em; font-size: 0.85em; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.14em; font-weight: 700;
+    display: flex; justify-content: space-between; gap: 1em;
+  }
+  .panel h2 .hint { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--faint); }
+  #radar-wrap { position: relative; flex: 1; min-height: 0; }
+  #radar { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 0.4em 1.4em; padding: 0.3em 1.1em 0.9em; color: var(--muted); font-size: 0.9em; }
+  .legend i { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 50%; margin-right: 0.45em; vertical-align: -0.05em; }
+
+  /* ---------- conversation ---------- */
+  #chat { flex: 1; overflow-y: auto; padding: 0.6em 1.1em 1.1em; display: flex; flex-direction: column; gap: 0.8em; scrollbar-width: none; }
+  #chat::-webkit-scrollbar { display: none; }
+  #chat .spacer { flex: 1; }
+  .msg { max-width: 88%; display: flex; flex-direction: column; gap: 0.25em; animation: rise 0.35s ease-out; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  .msg .who { font-size: 0.78em; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700; color: var(--muted); }
+  .msg .who em { font-style: normal; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--faint); margin-left: 0.5em; }
+  .bubble { padding: 0.65em 0.95em; border-radius: 14px; font-size: 1.22em; line-height: 1.32; }
+  .msg.visitor { align-self: flex-start; }
+  .msg.visitor .who { color: var(--cyan); }
+  .msg.visitor .bubble { background: var(--cyan-soft); border: 1px solid rgba(63, 208, 255, 0.35); border-top-left-radius: 4px; }
+  .msg.visitor .bubble.unheard { color: var(--muted); font-style: italic; }
+  .msg.skull { align-self: flex-end; align-items: flex-end; }
+  .msg.skull .who { color: var(--red); }
+  .msg.skull .bubble { background: var(--red-soft); border: 1px solid rgba(255, 59, 48, 0.4); border-top-right-radius: 4px; }
+  .msg.skull.bob .who { color: #ffcf6b; }
+  .msg.skull.bob .bubble { background: rgba(255, 207, 107, 0.12); border-color: rgba(255, 207, 107, 0.4); }
+  .bubble .later { opacity: 0.25; }
+  .msg.pending .bubble { display: flex; align-items: center; gap: 0.7em; color: var(--muted); font-size: 1.05em; }
+  .msg.thinking .who { color: var(--violet); }
+  .msg.thinking .bubble { background: rgba(180, 140, 255, 0.1); border: 1px solid rgba(180, 140, 255, 0.35); border-top-right-radius: 4px; }
+  .dots span { display: inline-block; width: 0.5em; height: 0.5em; margin: 0 0.12em; border-radius: 50%; background: var(--violet); animation: bounce 1s infinite; }
+  .dots span:nth-child(2) { animation-delay: 0.15s; } .dots span:nth-child(3) { animation-delay: 0.3s; }
+  @keyframes bounce { 0%, 60%, 100% { transform: translateY(0); opacity: 0.4; } 30% { transform: translateY(-0.35em); opacity: 1; } }
+  .bars { display: inline-flex; align-items: center; gap: 0.18em; height: 1.3em; }
+  .bars span { width: 0.3em; border-radius: 2px; background: var(--cyan); height: 15%; transition: height 0.09s; }
+  .divider { align-self: center; color: var(--faint); font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.12em; display: flex; gap: 0.8em; align-items: center; width: 100%; }
+  .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .empty { margin: auto; text-align: center; color: var(--muted); max-width: 22em; font-size: 1.1em; }
+  .empty b { color: var(--text); display: block; font-size: 1.25em; margin-bottom: 0.3em; }
+
+  /* ---------- pipeline ---------- */
+  footer { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.7em; }
+  .step {
+    position: relative; padding: 0.75em 0.9em 0.8em; border-radius: 14px; background: var(--panel);
+    border: 1px solid var(--line); transition: border-color 0.25s, box-shadow 0.25s, background 0.25s; min-width: 0;
+  }
+  .step:not(:last-child)::after {
+    content: "›"; position: absolute; right: -0.62em; top: 50%; transform: translateY(-50%);
+    color: var(--faint); font-size: 1.3em; z-index: 1;
+  }
+  .step .n { font-size: 0.72em; color: var(--faint); font-weight: 700; letter-spacing: 0.1em; }
+  .step h3 { margin: 0.05em 0 0.15em; font-size: 1.08em; }
+  .step p { margin: 0; color: var(--muted); font-size: 0.82em; line-height: 1.3; }
+  .step .live { margin-top: 0.5em; font-size: 0.95em; font-weight: 600; min-height: 1.4em; display: flex; align-items: center; gap: 0.6em; white-space: nowrap; overflow: hidden; }
+  .step.on { --c: var(--amber); border-color: var(--c); box-shadow: 0 0 0 1px var(--c), 0 0 26px -6px var(--c); background: var(--panel-2); }
+  .step.on h3 { color: var(--c); }
+  #s-radar.on { --c: var(--amber); } #s-mics.on { --c: var(--cyan); }
+  #s-whisper.on, #s-claude.on { --c: var(--violet); }
+  #s-voice.on, #s-servos.on { --c: var(--red); }
+  .meter { flex: 1; height: 0.55em; border-radius: 99px; background: var(--line); overflow: hidden; min-width: 2em; }
+  .meter b { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--cyan); transition: width 0.08s; }
+  #s-servos .meter b { background: var(--red); transition: width 0.04s; }
+
+  #offline {
+    position: fixed; left: 50%; bottom: 1.2em; transform: translateX(-50%); padding: 0.6em 1.2em; border-radius: 999px;
+    background: #2a1414; border: 1px solid var(--red); color: var(--text); display: none; z-index: 5;
+  }
+  body.offline #offline { display: block; }
+
+  @media (max-width: 900px) {
+    body { overflow: auto; height: auto; grid-template-rows: auto auto auto; }
+    main { grid-template-columns: 1fr; }
+    #radar-wrap { height: 60vh; flex: none; }
+    #chat { max-height: 70vh; }
+    footer { grid-template-columns: repeat(2, 1fr); }
+    .step::after { display: none; }
+    header { flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body data-state="idle">
+  <header>
+    <div class="title">
+      <h1>Inside the <span>Talking Skull</span></h1>
+      <p>What it sees, hears and thinks, live</p>
+    </div>
+    <div class="chip" id="mode"><small>Mode</small><span id="mode-name">Villain skull</span></div>
+    <div class="chip" id="state"><span class="dot"></span><span id="state-name">Waiting for a visitor</span></div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2><span>What it senses</span><span class="hint">seen from above, you're at the bottom</span></h2>
+      <div id="radar-wrap"><canvas id="radar"></canvas></div>
+      <div class="legend">
+        <span><i style="background:var(--amber)"></i>People the radar sees</span>
+        <span><i style="background:var(--cyan)"></i>Where a voice is coming from</span>
+        <span><i style="background:var(--red)"></i>Where the skull is looking</span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2><span>Conversation</span><span class="hint" id="models"></span></h2>
+      <div id="chat">
+        <div class="empty" id="empty"><b>Nobody's talking yet</b>Walk up to the skull and say hello. What you say and what it answers will show up here.</div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="step" id="s-radar"><div class="n">1 · SEE</div><h3>Radar</h3>
+      <p>24 GHz radar tracks up to 3 people and wakes the skull</p><div class="live num" id="l-radar">–</div></div>
+    <div class="step" id="s-mics"><div class="n">2 · HEAR</div><h3>Mic array</h3>
+      <p>4 mics; tiny timing differences show who's talking</p><div class="live num"><div class="meter"><b id="l-level"></b></div><span id="l-mics"></span></div></div>
+    <div class="step" id="s-whisper"><div class="n">3 · UNDERSTAND</div><h3>Whisper</h3>
+      <p>Turns speech into text, right here on the Mac</p><div class="live num" id="l-whisper">–</div></div>
+    <div class="step" id="s-claude"><div class="n">4 · THINK</div><h3>Claude</h3>
+      <p>AI writes the reply, in character</p><div class="live num" id="l-claude">–</div></div>
+    <div class="step" id="s-voice"><div class="n">5 · SPEAK</div><h3>Voice</h3>
+      <p>Mac text-to-speech, pitched down and cleaned up</p><div class="live num" id="l-voice">–</div></div>
+    <div class="step" id="s-servos"><div class="n">6 · MOVE</div><h3>Servos</h3>
+      <p>ESP32 moves the jaw per syllable and turns the head</p><div class="live num"><div class="meter"><b id="l-jaw"></b></div><span id="l-head"></span></div></div>
+  </footer>
+
+  <div id="offline">Reconnecting to the skull…</div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- settings
+const RANGE_MM = 3000;          // radar view depth drawn
+const ZONE = { x: 1500, y: 2500 }; // the ESP32's greeting zone (ZONE_MAX_X / ZONE_MAX_Y)
+const FOV_DEG = 60;             // radar field of view, each side
+const PERSON_FADE_S = 1.5;      // keep drawing someone this long after the radar loses them
+const MODE_NAMES = { skull: "Villain skull", presenter: "Bob, the presenter" };
+const STATE_NAMES = { idle: "Waiting for a visitor", listen: "Listening", think: "Thinking", speak: "Speaking" };
+let mirror = -1;                // audience view: you on screen move the way you move in front of the skull. M flips it.
+try { const m = localStorage.getItem("skull-monitor-mirror"); if (m === "1" || m === "-1") mirror = +m; } catch (e) {}
+
+// ---------------------------------------------------------------- live state
+const S = {
+  state: "idle", phase: null, mode: "skull", presence: false,
+  tracks: [], nextId: 1,
+  head: null, headShown: 0, headAt: 0,
+  focus: null, focusAt: 0,
+  voice: null,                  // {deg, fit, person, why, at}
+  jaw: 0, jawShown: 0,
+  level: -90, levelAt: 0, speech: false,
+  helloT: 0,
+};
+const $ = (id) => document.getElementById(id);
+const now = () => performance.timeOrigin / 1000 + performance.now() / 1000;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const xy = (deg, d) => [d * Math.sin(deg * Math.PI / 180), d * Math.cos(deg * Math.PI / 180)];
+const side = (deg) => Math.abs(deg) < 4 ? "straight ahead" : `${Math.abs(deg).toFixed(0)}° ${(deg * mirror > 0) ? "left" : "right"}`;
+
+// ---------------------------------------------------------------- events from skull.py
+function connect() {
+  const es = new EventSource("/events");
+  es.onopen = () => document.body.classList.remove("offline");
+  es.onerror = () => document.body.classList.add("offline");
+  es.onmessage = (e) => { try { handle(JSON.parse(e.data)); } catch (err) { console.error(err); } };
+}
+
+function handle(ev) {
+  const live = ev.t >= S.helloT - 0.5;
+  switch (ev.kind) {
+    case "hello": S.helloT = ev.t; clearChat(); break;
+    case "config":
+      $("models").textContent = `${ev.whisper} · ${ev.claude}`;
+      break;
+    case "mode": S.mode = ev.name; $("mode-name").textContent = MODE_NAMES[ev.name] || ev.name; break;
+    case "state": setState(ev.state); break;
+    case "presence": S.presence = ev.on; break;
+    case "targets": updateTracks(ev.people); break;
+    case "head": S.head = ev.deg; S.headAt = now(); break;
+    case "focus": S.focus = ev.deg; S.focusAt = now(); break;
+    case "voice": S.voice = { ...ev, at: now() }; break;
+    case "jaw": S.jaw = ev.open; break;
+    case "level": S.level = ev.db; S.speech = ev.speech; S.levelAt = now(); break;
+    case "visitor": addDivider("A visitor walked up", ev.t); break;
+    case "bye": addDivider("Conversation over", ev.t); break;
+    case "heard": addHeard(ev, live); break;
+    case "say": addSay(ev, live); break;
+  }
+}
+
+function setState(st) {
+  S.state = st;
+  document.body.dataset.state = st;
+  $("state-name").textContent = STATE_NAMES[st] || st;
+  if (st === "think" && S.phase !== "claude") S.phase = "whisper";
+  if (st !== "think") S.phase = null;
+  if (st === "listen") showPending("listening");
+  else if (st === "think" && S.phase === "claude") showPending("thinking");
+  else if (st === "think") removePending();
+  else if (st !== "speak") removePending();
+  if (st === "listen") { S.listenStart = now(); }
+}
+
+// ---------------------------------------------------------------- radar tracks
+function updateTracks(people) {
+  const t = now();
+  const pts = people.map(([deg, d]) => ({ deg, d, p: xy(deg, d) }));
+  const used = new Set();
+  for (const pt of pts) {                       // match each point to the nearest track within 0.6 m
+    let best = null, bestD = 600;
+    for (const tr of S.tracks) {
+      if (used.has(tr)) continue;
+      const dd = Math.hypot(tr.goal[0] - pt.p[0], tr.goal[1] - pt.p[1]);
+      if (dd < bestD) { best = tr; bestD = dd; }
+    }
+    if (best) { used.add(best); best.goal = pt.p; best.deg = pt.deg; best.d = pt.d; best.seen = t; }
+    else { const tr = { id: S.nextId++, pos: pt.p.slice(), goal: pt.p, deg: pt.deg, d: pt.d, seen: t, born: t, trail: [] }; S.tracks.push(tr); used.add(tr); }
+  }
+  S.tracks = S.tracks.filter((tr) => t - tr.seen < PERSON_FADE_S);
+  const n = people.length;
+  $("l-radar").textContent = n === 0 ? "nobody in range" :
+    `${n} ${n === 1 ? "person" : "people"} · nearest ${(Math.min(...people.map((p) => p[1])) / 1000).toFixed(1)} m`;
+}
+
+// ---------------------------------------------------------------- conversation
+let pendingEl = null, skullBubble = null, typing = [];
+function chatEl() { return $("chat"); }
+function clearChat() { chatEl().innerHTML = ""; pendingEl = skullBubble = null; typing = []; showEmpty(); }
+function showEmpty() {
+  if (chatEl().querySelector(".msg, .divider")) { const e = $("empty"); if (e) e.remove(); return; }
+  if (!$("empty")) chatEl().insertAdjacentHTML("beforeend", `<div class="empty" id="empty"><b>Nobody's talking yet</b>Walk up to the skull and say hello. What you say and what it answers will show up here.</div>`);
+}
+function append(el) {
+  const c = chatEl();
+  if (pendingEl && pendingEl.parentNode === c) c.insertBefore(el, pendingEl); else c.appendChild(el);
+  const e = $("empty"); if (e) e.remove();
+  while (c.children.length > 60) c.removeChild(c.firstChild);
+  scrollDown();
+}
+function scrollDown() { const c = chatEl(); c.scrollTop = c.scrollHeight; }
+const esc = (s) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+function addDivider(text, t) {
+  removePending(); skullBubble = null;
+  const d = document.createElement("div"); d.className = "divider"; d.textContent = `${text} · ${clock(t)}`;
+  append(d);
+}
+
+function addHeard(ev, live) {
+  removePending(); skullBubble = null;
+  const m = document.createElement("div"); m.className = "msg visitor";
+  const detail = ev.length ? `${ev.length.toFixed(1)} s of speech → text in ${ev.secs.toFixed(1)} s` : "typed";
+  m.innerHTML = `<div class="who">Visitor <em>${detail}</em></div>` +
+    (ev.text ? `<div class="bubble">${esc(ev.text)}</div>` : `<div class="bubble unheard">(couldn't make that out)</div>`);
+  append(m);
+  if (live) {
+    if (ev.secs) $("l-whisper").textContent = `${ev.secs.toFixed(1)} s for ${ev.length.toFixed(1)} s of speech`;
+    if (ev.text && S.state === "think") { S.phase = "claude"; showPending("thinking"); }
+  }
+}
+
+function addSay(ev, live) {
+  removePending();
+  const bob = ev.mode === "presenter";
+  // one bubble per reply: a new one for a new Claude reply, a mode change, or after a pause
+  if (!skullBubble || skullBubble.dataset.mode !== ev.mode || ev.wait || ev.t > +skullBubble.dataset.end + 1.5) {
+    const m = document.createElement("div"); m.className = "msg skull" + (bob ? " bob" : ""); m.dataset.mode = ev.mode;
+    const meta = ev.wait ? `<em>first words after ${ev.wait.toFixed(1)} s</em>` : "";
+    m.innerHTML = `<div class="who">${bob ? "Bob" : "Skull"} ${meta}</div><div class="bubble"></div>`;
+    append(m);
+    skullBubble = m;
+  }
+  skullBubble.dataset.end = ev.t + (ev.secs || 0);
+  const b = skullBubble.querySelector(".bubble");
+  if (b.childNodes.length) b.appendChild(document.createTextNode(" "));
+  const span = document.createElement("span");
+  b.appendChild(span);
+  if (live) {
+    if (ev.wait) $("l-claude").textContent = `first sentence in ${ev.wait.toFixed(1)} s`;
+    S.phase = null;
+    typeOut(span, ev.text, ev.secs || 2);
+  } else span.textContent = ev.text;
+  scrollDown();
+}
+
+// reveal the sentence word by word over the time it takes to say it
+function typeOut(span, text, secs) {
+  const words = text.split(/(\s+)/);
+  span.innerHTML = words.map((w) => `<span class="later">${esc(w)}</span>`).join("");
+  const parts = [...span.children];
+  const start = now(), dur = Math.max(0.4, secs * 0.92);
+  typing.push({ parts, start, dur });
+}
+function tickTyping() {
+  const t = now();
+  typing = typing.filter((ty) => {
+    const k = Math.ceil(((t - ty.start) / ty.dur) * ty.parts.length);
+    ty.parts.forEach((p, i) => { if (i < k) p.classList.remove("later"); });
+    return k < ty.parts.length;
+  });
+}
+
+function showPending(kind) {
+  if (pendingEl && pendingEl.dataset.kind === kind) return;     // already showing (keeps the timer running)
+  removePending();
+  const m = document.createElement("div");
+  if (kind === "listening") {
+    m.className = "msg visitor pending";
+    m.innerHTML = `<div class="who">Visitor</div><div class="bubble"><span class="bars">${"<span></span>".repeat(7)}</span>listening…</div>`;
+  } else {
+    m.className = "msg skull thinking pending";
+    m.innerHTML = `<div class="who">${S.mode === "presenter" ? "Bob" : "Skull"} · Claude is writing</div><div class="bubble"><span class="dots"><span></span><span></span><span></span></span><span class="num" data-since="${now()}">0.0 s</span></div>`;
+  }
+  m.dataset.kind = kind;
+  chatEl().appendChild(m);
+  const e = $("empty"); if (e) e.remove();
+  pendingEl = m;
+  scrollDown();
+}
+function removePending() { if (pendingEl) { pendingEl.remove(); pendingEl = null; } }
+
+function tickPending() {
+  if (!pendingEl) return;
+  const since = pendingEl.querySelector("[data-since]");
+  if (since) since.textContent = `${(now() - +since.dataset.since).toFixed(1)} s`;
+  const bars = pendingEl.querySelectorAll(".bars span");
+  if (bars.length) {
+    const fresh = now() - S.levelAt < 0.4;
+    const lv = fresh ? clamp((S.level + 70) / 45, 0, 1) : 0;
+    bars.forEach((b, i) => {
+      const wob = 0.55 + 0.45 * Math.sin(now() * 13 + i * 1.7);
+      b.style.height = `${15 + 85 * lv * wob}%`;
+    });
+  }
+}
+
+// ---------------------------------------------------------------- pipeline footer
+function tickPipeline() {
+  const t = now(), st = S.state;
+  const radarOn = S.tracks.some((tr) => t - tr.seen < 0.6);
+  $("s-radar").classList.toggle("on", radarOn);
+  $("s-mics").classList.toggle("on", st === "listen");
+  $("s-whisper").classList.toggle("on", st === "think" && S.phase === "whisper");
+  $("s-claude").classList.toggle("on", st === "think" && S.phase === "claude");
+  $("s-voice").classList.toggle("on", st === "speak");
+  $("s-servos").classList.toggle("on", st === "speak" || (S.head !== null && Math.abs(S.head - S.headShown) > 1.5));
+  if (!radarOn && !S.tracks.length) $("l-radar").textContent = "nobody in range";
+
+  const fresh = t - S.levelAt < 0.5 && st === "listen";
+  $("l-level").style.width = `${fresh ? clamp((S.level + 75) / 55, 0, 1) * 100 : 0}%`;
+  const v = S.voice && t - S.voice.at < 1.5 ? S.voice : null;
+  $("l-mics").textContent = st !== "listen" ? "" : v ? (v.person === null ? "can't tell" : `voice ${side(v.deg)}`) : (S.speech ? "hearing a voice" : "listening");
+
+  S.jawShown += (S.jaw - S.jawShown) * 0.5;
+  $("l-jaw").style.width = `${S.jawShown * 100}%`;
+  $("l-head").textContent = S.head === null ? "" : `head ${side(S.head)}`;
+  $("l-voice").textContent = st === "speak" ? (S.mode === "presenter" ? "Bob's voice" : "villain voice, pitched down") : "–";
+}
+
+// ---------------------------------------------------------------- radar drawing
+const cv = $("radar"), ctx = cv.getContext("2d");
+let W = 0, H = 0, DPR = 1;
+function resize() {
+  const r = cv.getBoundingClientRect();
+  DPR = window.devicePixelRatio || 1;
+  W = r.width; H = r.height;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+}
+new ResizeObserver(resize).observe($("radar-wrap"));
+
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+const C = {};
+function loadColors() { for (const k of ["red", "amber", "cyan", "line", "muted", "faint", "text", "violet"]) C[k] = css(`--${k}`); }
+loadColors();
+
+function draw() {
+  const t = now();
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (W < 50 || H < 50) return;
+  const fs = parseFloat(getComputedStyle(document.body).fontSize);
+  const top = fs * 3.2, pad = fs * 1.2;
+  const halfW = RANGE_MM * Math.sin(FOV_DEG * Math.PI / 180);
+  const k = Math.min((W - 2 * pad) / (2 * halfW), (H - top - pad) / RANGE_MM);
+  const ox = W / 2, oy = top;
+  const P = (x, y) => [ox - mirror * x * k, oy + y * k];      // mm (x = the skull's right) -> screen
+  const dirAng = (deg) => Math.atan2(Math.cos(deg * Math.PI / 180), -mirror * Math.sin(deg * Math.PI / 180)); // canvas angle
+
+  // radar field
+  ctx.save();
+  const a0 = dirAng(FOV_DEG), a1 = dirAng(-FOV_DEG);
+  const g = ctx.createRadialGradient(ox, oy, 0, ox, oy, RANGE_MM * k);
+  g.addColorStop(0, "rgba(255,176,32,0.10)"); g.addColorStop(1, "rgba(255,176,32,0.015)");
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.moveTo(ox, oy); ctx.arc(ox, oy, RANGE_MM * k, Math.min(a0, a1), Math.max(a0, a1)); ctx.closePath(); ctx.fill();
+  // sweep
+  const sa = dirAng(FOV_DEG * Math.sin(t * 0.9));   // a sweep line going back and forth across the fan
+  const sg = ctx.createLinearGradient(ox, oy, ox + Math.cos(sa) * RANGE_MM * k, oy + Math.sin(sa) * RANGE_MM * k);
+  sg.addColorStop(0, "rgba(255,176,32,0.25)"); sg.addColorStop(1, "rgba(255,176,32,0)");
+  ctx.strokeStyle = sg; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + Math.cos(sa) * RANGE_MM * k, oy + Math.sin(sa) * RANGE_MM * k); ctx.stroke();
+  // range rings
+  ctx.lineWidth = 1; ctx.strokeStyle = C.line; ctx.fillStyle = C.faint;
+  ctx.font = `${fs * 0.8}px ui-sans-serif, system-ui, sans-serif`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  for (let m = 1; m <= 3; m++) {
+    ctx.beginPath(); ctx.arc(ox, oy, m * 1000 * k, Math.min(a0, a1), Math.max(a0, a1)); ctx.stroke();
+    const [lx, ly] = P(0, m * 1000);
+    ctx.fillText(`${m} m`, lx + 6, ly - fs * 0.6);
+  }
+  ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + Math.cos(a0) * RANGE_MM * k, oy + Math.sin(a0) * RANGE_MM * k);
+  ctx.moveTo(ox, oy); ctx.lineTo(ox + Math.cos(a1) * RANGE_MM * k, oy + Math.sin(a1) * RANGE_MM * k); ctx.stroke();
+  // greeting zone
+  ctx.setLineDash([6, 6]); ctx.strokeStyle = "rgba(255,176,32,0.28)";
+  const [zx0, zy0] = P(-ZONE.x, 0), [zx1, zy1] = P(ZONE.x, ZONE.y);
+  ctx.strokeRect(Math.min(zx0, zx1), zy0, Math.abs(zx1 - zx0), zy1 - zy0);
+  ctx.setLineDash([]);
+  ctx.fillStyle = "rgba(255,176,32,0.45)"; ctx.textAlign = "right"; ctx.textBaseline = "bottom";
+  ctx.fillText("greeting zone", Math.max(zx0, zx1) - 6, zy1 - 6);
+  ctx.restore();
+
+  // where the voice comes from: a cyan wedge with sound waves rolling in toward the mics
+  const v = S.voice && t - S.voice.at < 0.9 ? S.voice : null;
+  if (v) {
+    const age = (t - v.at) / 0.9, alpha = (1 - age) * (v.person === null ? 0.45 : 1) * clamp(v.fit, 0.4, 1);
+    const half = 9, va = dirAng(v.deg), w1 = dirAng(v.deg - half), w2 = dirAng(v.deg + half);
+    const lo = Math.min(w1, w2), hi = Math.max(w1, w2);
+    const R = RANGE_MM * k;
+    const wg = ctx.createRadialGradient(ox, oy, 0, ox, oy, R);
+    wg.addColorStop(0, `rgba(63,208,255,${0.35 * alpha})`); wg.addColorStop(1, `rgba(63,208,255,${0.04 * alpha})`);
+    ctx.fillStyle = wg;
+    ctx.beginPath(); ctx.moveTo(ox, oy); ctx.arc(ox, oy, R, lo, hi); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = `rgba(63,208,255,${0.9 * alpha})`; ctx.lineWidth = 3; ctx.lineCap = "round";
+    for (let i = 0; i < 4; i++) {
+      const r = R * (1 - (((t * 0.55) + i / 4) % 1));
+      if (r < 20) continue;
+      ctx.beginPath(); ctx.arc(ox, oy, r, va - 0.12, va + 0.12); ctx.stroke();
+    }
+  }
+
+  // where the head points: red beams from the eyes
+  if (S.head !== null && t - S.headAt < 3) {
+    S.headShown += (S.head - S.headShown) * 0.15;
+    const ha = dirAng(S.headShown), R = RANGE_MM * k * 0.95;
+    const bg = ctx.createRadialGradient(ox, oy, 0, ox, oy, R);
+    bg.addColorStop(0, "rgba(255,59,48,0.42)"); bg.addColorStop(1, "rgba(255,59,48,0)");
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.moveTo(ox, oy); ctx.arc(ox, oy, R, ha - 0.07, ha + 0.07); ctx.closePath(); ctx.fill();
+  }
+
+  // people
+  const talking = v && v.person !== null ? v.person : (S.focus !== null && t - S.focusAt < 4 && S.state !== "idle" ? S.focus : null);
+  for (const tr of S.tracks) {
+    tr.pos[0] += (tr.goal[0] - tr.pos[0]) * 0.18; tr.pos[1] += (tr.goal[1] - tr.pos[1]) * 0.18;
+    const last = tr.trail[tr.trail.length - 1];
+    if (!last || Math.hypot(last[0] - tr.pos[0], last[1] - tr.pos[1]) > 40) { tr.trail.push(tr.pos.slice()); if (tr.trail.length > 24) tr.trail.shift(); }
+    const lost = t - tr.seen, a = clamp(1 - (lost - 0.4) / (PERSON_FADE_S - 0.4), 0, 1) * clamp((t - tr.born) / 0.4, 0, 1);
+    if (a <= 0) continue;
+    ctx.globalAlpha = a;
+    // trail
+    for (let i = 1; i < tr.trail.length; i++) {
+      const [x0, y0] = P(...tr.trail[i - 1]), [x1, y1] = P(...tr.trail[i]);
+      ctx.strokeStyle = `rgba(255,176,32,${(i / tr.trail.length) * 0.4})`; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    }
+    const [px, py] = P(...tr.pos);
+    const isTalking = talking !== null && Math.abs(tr.deg - talking) < 9;
+    const r = fs * 0.75;
+    const glow = ctx.createRadialGradient(px, py, 0, px, py, r * 3);
+    glow.addColorStop(0, isTalking ? "rgba(63,208,255,0.55)" : "rgba(255,176,32,0.5)"); glow.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(px, py, r * 3, 0, 7); ctx.fill();
+    ctx.fillStyle = C.amber; ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fill();
+    if (isTalking) {
+      ctx.strokeStyle = C.cyan; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(px, py, r * (1.6 + 0.25 * Math.sin(t * 8)), 0, 7); ctx.stroke();
+    }
+    ctx.fillStyle = C.text; ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.font = `600 ${fs * 0.95}px ui-sans-serif, system-ui, sans-serif`;
+    ctx.fillText(isTalking ? "talking" : `${(tr.d / 1000).toFixed(1)} m`, px, py + r * 1.9);
+    ctx.globalAlpha = 1;
+  }
+
+  drawSkull(ox, oy, fs * 1.5, S.head !== null && t - S.headAt < 3 ? S.headShown : 0, t);
+
+  // idle hint
+  if (!S.tracks.length && S.state === "idle") {
+    ctx.fillStyle = C.muted; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.font = `500 ${fs * 1.15}px ui-sans-serif, system-ui, sans-serif`;
+    const [hx, hy] = P(0, 1700);
+    ctx.fillText("Step into the zone and the skull will wake up", hx, hy);
+  }
+}
+
+// a little skull at the radar's origin: it turns with the real head, its jaw opens with the real jaw
+function drawSkull(x, y, s, deg, t) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(mirror * deg * Math.PI / 180);
+  const listening = S.state === "listen";
+  if (listening && S.speech && t - S.levelAt < 0.4) {     // mic glow while it hears a voice
+    ctx.strokeStyle = "rgba(63,208,255,0.5)"; ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) { const r = s * (1.3 + ((t * 1.5 + i / 3) % 1) * 1.3); ctx.globalAlpha = 1 - ((t * 1.5 + i / 3) % 1); ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+  }
+  const jaw = S.jawShown * s * 0.38;
+  ctx.fillStyle = "#e8e2d4"; ctx.strokeStyle = "#09090c"; ctx.lineWidth = s * 0.06;
+  // jaw
+  ctx.beginPath(); ctx.roundRect(-s * 0.48, s * 0.28 + jaw, s * 0.96, s * 0.42, s * 0.14); ctx.fill();
+  // cranium
+  ctx.beginPath(); ctx.ellipse(0, -s * 0.08, s * 0.78, s * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(-s * 0.5, s * 0.2, s, s * 0.32, s * 0.1); ctx.fill();
+  // eyes
+  ctx.fillStyle = "#09090c";
+  for (const ex of [-0.3, 0.3]) { ctx.beginPath(); ctx.ellipse(ex * s, s * 0.02, s * 0.2, s * 0.17, 0, 0, 7); ctx.fill(); }
+  ctx.shadowColor = C.red; ctx.shadowBlur = s * 0.5; ctx.fillStyle = C.red;
+  for (const ex of [-0.3, 0.3]) { ctx.beginPath(); ctx.arc(ex * s, s * 0.03, s * 0.075, 0, 7); ctx.fill(); }
+  ctx.shadowBlur = 0;
+  // nose + teeth
+  ctx.fillStyle = "#09090c";
+  ctx.beginPath(); ctx.moveTo(0, s * 0.14); ctx.lineTo(-s * 0.07, s * 0.27); ctx.lineTo(s * 0.07, s * 0.27); ctx.closePath(); ctx.fill();
+  ctx.lineWidth = s * 0.035;
+  for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(i * s * 0.15, s * 0.36); ctx.lineTo(i * s * 0.15, s * 0.5); ctx.stroke(); }
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- main loop
+function frame() {
+  draw(); tickPipeline(); tickTyping(); tickPending();
+  requestAnimationFrame(frame);
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "m" || e.key === "M") {
+    mirror = -mirror;
+    try { localStorage.setItem("skull-monitor-mirror", String(mirror)); } catch (err) {}
+  } else if (e.key === "f" || e.key === "F") {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.();
+  }
+});
+document.addEventListener("dblclick", () => {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.();
+});
+
+resize();
+connect();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

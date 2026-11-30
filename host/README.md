@@ -5,6 +5,7 @@ The conversation loop runs on an Apple Silicon Mac (an M4 Mac mini here).
 | File | Purpose |
 |---|---|
 | `skull.py` | Main loop: radar presence → greeting → mic + VAD → Whisper (MLX, on-device) → Claude (streamed) → macOS `say` → speaker, with jaw sync sent to the ESP32 |
+| `monitor.html` | The live behind-the-scenes page for the audience, served by `skull.py` (see [Live monitor](#live-monitor)) |
 | `skull_british.py` | The same loop with a natural-pitch British voice in skull mode; it imports `skull.py`, so fixes apply to both |
 | `setup.sh` | One-time setup: Homebrew Python, PortAudio, a `.venv`, and the Whisper model download |
 | `start_skull.command` | Double-click or Login Item launcher; reads `.env` and restarts the skull if it crashes |
@@ -49,8 +50,47 @@ The ESP32 firmware talks to the Mac over **USB serial** at 115200 baud with one 
 | Mac → ESP32 | `STATE IDLE\|LISTEN\|THINK\|SPEAK` | Changes how the eyes behave |
 | Mac → ESP32 | `LOOK glow` / `LOOK hazel` | Switches the eye artwork (sent when the mode changes) |
 | Mac → ESP32 | `JAW n` | 0 = closed … 255 = wide open, about 50 times a second |
+| ESP32 → Mac | `TARGETS a:d …` | Angle (°) and distance (mm) of each person in the zone, about 5 times a second |
+| ESP32 → Mac | `HEAD deg` | Where the head points now (same angles as `TARGETS`), sent after each `TARGETS` line, for the live monitor |
+| ESP32 → Mac | `MOVING 1` / `MOVING 0` | The neck started / stopped turning. The servo is as loud as a voice to the mics, so they're ignored meanwhile |
+| Mac → ESP32 | `FOCUS deg` / `FOCUS OFF` | Look at the person at that radar angle (whoever is talking) instead of the closest one. Held for 15 s, or until everyone leaves |
+| Mac → ESP32 | `NECK deg` / `TRACK` | Hold the neck at an angle (used during calibration) / back to following people |
 
 `skull.py` also has a `--link udp` mode, but the current firmware only uses USB serial.
+
+## Live monitor
+
+While it runs, `skull.py` serves a live view of what's going on inside the skull, for the people watching. Open **http://localhost:8765** in a browser on the Mac, put it on a TV or monitor next to the skull, and double-click (or press **F**) for full screen. It shows:
+
+- **What it senses:** a top-down radar view with the people the radar sees (and their trails), a cyan wedge with sound waves for the direction a voice is coming from, the person it decided is talking, and a little skull that turns with the real head and opens its jaw with the real jaw.
+- **Conversation:** what Whisper heard (and how long that took), and what the skull says, appearing word by word as it speaks, with how long Claude took to start answering.
+- **The pipeline:** radar → mic array → Whisper → Claude → voice → servos, with the active stage lit up and live readings (mic level, jaw opening, where the head points).
+
+It's one self-contained file (`monitor.html`, no internet needed) fed by Server-Sent Events from `/events`. The view is drawn from the audience's side: the skull at the top, facing you. If people move the wrong way on screen, press **M** to mirror it (the browser remembers). To show it on another device (a tablet, or a TV with its own browser), start `skull.py` with `--monitor-lan`; the log prints the address to open. `--monitor-port 0` (or `MONITOR_PORT = 0`) turns it off. The head-direction line needs the current ESP32 firmware, which sends `HEAD`.
+
+The page shows what visitors say on screen as they say it, and keeps nothing: refresh it and only the last few exchanges come back from `skull.py`'s memory.
+
+## Turning toward whoever is talking
+
+With more than one visitor, the head turns to the one who is speaking. While the skull listens, `skull.py` times the tiny delays between the mic array's four mics (GCC-PHAT on speech frames only, 300–3500 Hz), works out which direction the voice comes from using the board's mic geometry, and matches that to the people the radar sees. The ESP32 then looks at that person (`FOCUS`). If the radar has lost them (it drops people who stand still for a while), the head turns toward the voice anyway. After each question the log says what it decided, e.g. `(who's talking: matched 6x, between two people 2x)`.
+
+It needs three things:
+
+1. **A 6-channel USB firmware on the mic array**, which adds the four individual mics to the USB audio (channels 3–6) next to the processed voice Whisper uses (channels 1–2). The **reSpeaker Flex XVF3800 (Linear-4)** used now ships with one (it shows up as `reSpeaker Flex XVF3800 L16K6Ch`). The round reSpeaker XVF3800 4-mic board needs flashing:
+   ```bash
+   brew install dfu-util
+   # respeaker_xvf3800_usb_dfu_firmware_v2.1.1_16k6ch.bin from github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY (xmos_firmwares/usb)
+   dfu-util -R -e -a 1 -D respeaker_xvf3800_usb_dfu_firmware_v2.1.1_16k6ch.bin
+   ```
+   At every start `skull.py` reads where the board's mics sit over USB (`setup_mic_array()`), so either board works. On the round board it also switches channels 3–6 to the amplified mics: that firmware sends them before the mic gain, too quiet to time (the array forgets it when unpowered). The Flex's raw mics are loud enough as they are.
+2. **The array in open air**, on the body rather than the turning head. Inside the plastic ribcage, echoes off the ribs scrambled the timing. Mount the **linear** array with its row of mics running **left to right** across the skull (flat or standing on edge, either works). Four mics in a line can't tell front from back, so the skull assumes voices come from the front; pointed at the audience end-on, it couldn't tell left from right.
+3. **A one-time calibration**, redone whenever the array is moved or turned:
+   ```bash
+   python skull.py --calibrate-doa --port /dev/cu.usbmodem1101
+   ```
+   Alone in front of the skull, walk slowly from one side to the other and back a couple of times, about 1.5 m out, talking the whole time. The head holds still meanwhile. It fits how the array is turned (and how far the radar lags behind someone walking, about 2 s), checks itself by fitting one half of the walk and testing on the other, and saves `doa_calibration.json` only if it's typically within 15°. The recording is kept in `doa_calibration_raw.wav` / `.json` (git-ignored).
+
+`DOA_GATE_DEG` (how close the voice must be to a person) and `DOA_MARGIN_DEG` (how much closer than anyone else) set how sure it has to be; `SPEAKER_TRACKING = False` turns it off.
 
 ## Tuning
 
