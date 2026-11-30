@@ -162,6 +162,11 @@ The HS-488HB sits in the upper spine and turns the head through a 1/4" rod that 
 
 - The HLK-LD2450 reports up to three people's X/Y positions about 10 times a second, across roughly ±60°.
 - It's hot-glued to the **front of the spine, just below the ribcage**, not the turning head, so its coordinates don't move when the neck turns. Keep it level, facing forward and centered below the neck's pivot.
+
+![LD2450 radar hot-glued to the spine just below the ribcage](images/radar-on-spine.jpg)
+
+*The HLK-LD2450 radar hot-glued to the front of the spine just below the ribcage, clear of the ribs, with its wires soldered to the pads.*
+
 - **Give it a clear view.** Behind the skeleton's thick plastic it gave strange readings, so mount it where nothing sits between it and the visitors. Thin plastic is usually fine, but keep metallic paint, foil and wiring out of the area in front of it.
 - **Wiring:** four wires are soldered to the radar's pads (5 V, GND, TX, RX) and spliced to DuPont connectors at the other end. They run up into the skull through a hole in the back and plug into the ESP32.
 - It needs **5 V power** but uses **3.3 V UART**, so it wires straight to the ESP32. If the Serial Monitor shows `# radar: NO DATA`, swap the RX and TX pins.
