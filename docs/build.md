@@ -45,7 +45,7 @@ The skull and jaw plastic floats in water and has a firm, glossy surface, which 
 
 ## 2. Eyes
 
-- Two 1.28" round GC9A01 displays sit behind the eye sockets, in the openings left by the skeleton's original LED eyes, each covered by an acrylic lens **35.8 mm in diameter and 12.7 mm tall** (a PMMA plano-convex condenser lens sold on AliExpress for LED flashlights; see the [parts list](../hardware/BOM.md)). The lens magnifies the image slightly and gives it a wet, rounded look.
+- Two 1.28" round GC9A01 displays sit behind the eye sockets, in the openings left by the skeleton's original LED eyes, each covered by an acrylic lens **35.8 mm in diameter and 12.7 mm tall** (a PMMA plano-convex condenser lens sold for LED flashlights; search AliExpress for "35mm acrylic lens", and see the [parts list](../hardware/BOM.md) for the exact listing). The lens magnifies the image slightly and gives it a wet, rounded look.
 - **The lens height matters.** A flatter lens of about the same diameter was tried first and didn't read as an eyeball. The 12.7 mm dome gives the rounded shape.
 
   ![Eye lens dimensions](images/eye_lens.svg)
