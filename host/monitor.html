@@ -134,6 +134,48 @@
   .meter b { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--cyan); transition: width 0.08s; }
   #s-servos .meter b { background: var(--red); transition: width 0.04s; }
 
+  /* ---------- privacy line ---------- */
+  .privacy { display: flex; align-items: center; gap: 0.6em; color: var(--muted); font-size: 0.86em; line-height: 1.3; }
+  .privacy svg { width: 1.15em; height: 1.15em; flex: none; color: var(--green); }
+  .privacy b { color: var(--text); font-weight: 600; }
+  .panel > .privacy { padding: 0.65em 1.1em 0.75em; border-top: 1px solid var(--line); }
+
+  /* ---------- attract mode: nobody there for a while ---------- */
+  main { position: relative; }
+  #attract {
+    position: absolute; inset: 0; z-index: 3; border-radius: var(--radius); border: 1px solid var(--line);
+    background: radial-gradient(ellipse at 50% 25%, #22100f 0%, var(--panel) 65%);
+    opacity: 0; visibility: hidden; transition: opacity 0.2s, visibility 0s 0.2s; overflow: hidden;
+  }
+  body.attract #attract { opacity: 1; visibility: visible; transition: opacity 0.9s; }
+  .slide {
+    position: absolute; inset: 0 0 3.4em; display: flex; flex-direction: column; justify-content: center; align-items: center;
+    gap: 0.9em; padding: 2em 4em; text-align: center; opacity: 0; transform: translateY(14px); transition: opacity 0.8s, transform 0.8s;
+  }
+  .slide.show { opacity: 1; transform: none; }
+  .kicker { color: var(--red); text-transform: uppercase; letter-spacing: 0.16em; font-weight: 800; font-size: 1.05em; }
+  .cta { color: var(--muted); font-size: 1.2em; }
+  .cta b { color: var(--amber); }
+  #slide-pair .q, #slide-pair .a { max-width: 34em; padding: 0.6em 1em; border-radius: 18px; text-wrap: balance; }
+  #slide-pair .q { font-size: 2.3em; line-height: 1.2; background: var(--cyan-soft); border: 1px solid rgba(63, 208, 255, 0.35); }
+  #slide-pair .a { font-size: 1.65em; line-height: 1.3; background: var(--red-soft); border: 1px solid rgba(255, 59, 48, 0.4); }
+  #slide-pair .a.bob { background: rgba(255, 207, 107, 0.12); border-color: rgba(255, 207, 107, 0.4); }
+  #slide-pair .tag { display: block; font-size: 0.5em; text-transform: uppercase; letter-spacing: 0.12em; font-weight: 700; margin-bottom: 0.25em; }
+  #slide-pair .q .tag { color: var(--cyan); } #slide-pair .a .tag { color: var(--red); } #slide-pair .a.bob .tag { color: #ffcf6b; }
+  #slide-how h2, #slide-qr h2 { margin: 0; font-size: 2.3em; line-height: 1.15; }
+  .how { list-style: none; margin: 0.4em 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1em 1.6em; max-width: 64em; text-align: left; }
+  .how li { display: grid; grid-template-columns: auto 1fr; gap: 0.15em 0.75em; align-items: start; }
+  .how .n { grid-row: span 2; width: 2em; height: 2em; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #09090c; background: var(--c); }
+  .how h3 { margin: 0.15em 0 0; font-size: 1.3em; color: var(--c); }
+  .how p { margin: 0; color: var(--muted); font-size: 1em; line-height: 1.3; }
+  #slide-qr { flex-direction: row; gap: 3em; text-align: left; }
+  #slide-qr .qr { width: min(42vh, 30vw); flex: none; padding: 0.9em; background: #fff; border-radius: 18px; box-shadow: 0 0 60px -10px rgba(255, 59, 48, 0.55); }
+  #slide-qr .qr svg { display: block; width: 100%; height: auto; }
+  #slide-qr .text { max-width: 26em; display: flex; flex-direction: column; gap: 0.7em; }
+  #slide-qr .url { font-size: 1.35em; font-weight: 700; color: var(--amber); word-break: break-all; }
+  #slide-qr p { margin: 0; color: var(--muted); font-size: 1.15em; }
+  #attract > .privacy { position: absolute; left: 0; right: 0; bottom: 1.1em; justify-content: center; font-size: 1em; }
+
   #offline {
     position: fixed; left: 50%; bottom: 1.2em; transform: translateX(-50%); padding: 0.6em 1.2em; border-radius: 999px;
     background: #2a1414; border: 1px solid var(--red); color: var(--text); display: none; z-index: 5;
@@ -148,6 +190,8 @@
     footer { grid-template-columns: repeat(2, 1fr); }
     .step::after { display: none; }
     header { flex-wrap: wrap; }
+    .slide { padding: 1.5em; } .how { grid-template-columns: 1fr 1fr; }
+    #slide-qr { flex-direction: column; text-align: center; }
   }
 </style>
 </head>
@@ -177,7 +221,41 @@
       <div id="chat">
         <div class="empty" id="empty"><b>Nobody's talking yet</b>Walk up to the skull and say hello. What you say and what it answers will show up here.</div>
       </div>
+      <div class="privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 1 1 6 0v3H9z"/></svg><span><b>The skull saves nothing you say.</b> No recordings are kept. Your words go to Claude, an AI, only to write the reply.</span></div>
     </section>
+
+    <!-- shown after a while with nobody there; anyone stepping up brings back the live view -->
+    <div id="attract" aria-live="off">
+      <div class="slide" id="slide-pair">
+        <div class="kicker">Overheard at the skull</div>
+        <div class="q"></div>
+        <div class="a"></div>
+        <div class="cta"><b>Your turn:</b> step up and say hello</div>
+      </div>
+      <div class="slide" id="slide-how">
+        <div class="kicker">Behind the scenes</div>
+        <h2>How does a skull talk?</h2>
+        <ol class="how">
+          <li style="--c:var(--amber)"><span class="n">1</span><h3>It sees you</h3><p>A radar in its spine spots people walking up and wakes it.</p></li>
+          <li style="--c:var(--cyan)"><span class="n">2</span><h3>It hears you</h3><p>Four mics in a row; tiny timing differences show who is talking, so it turns to look at them.</p></li>
+          <li style="--c:var(--violet)"><span class="n">3</span><h3>It understands</h3><p>Whisper turns your voice into text, right here on the Mac.</p></li>
+          <li style="--c:var(--violet)"><span class="n">4</span><h3>It thinks</h3><p>Claude, an AI, writes a reply in character.</p></li>
+          <li style="--c:var(--red)"><span class="n">5</span><h3>It speaks</h3><p>The Mac's text-to-speech, pitched down for a villain.</p></li>
+          <li style="--c:var(--red)"><span class="n">6</span><h3>It moves</h3><p>A tiny ESP32 computer moves the jaw with every syllable and turns the head.</p></li>
+        </ol>
+        <div class="cta"><b>Try it:</b> step up and ask it anything</div>
+      </div>
+      <div class="slide" id="slide-qr">
+        <div class="qr"><svg viewBox="-2 -2 37 37" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges"><rect x="-2" y="-2" width="37" height="37" fill="#fff"/><path fill="#000" d="M0 0h7v1h-7zM9 0h1v1h-1zM12 0h3v1h-3zM17 0h4v1h-4zM23 0h1v1h-1zM26 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h3v1h-3zM12 1h1v1h-1zM15 1h1v1h-1zM17 1h2v1h-2zM23 1h2v1h-2zM26 1h1v1h-1zM32 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM8 2h1v1h-1zM10 2h1v1h-1zM13 2h2v1h-2zM19 2h2v1h-2zM24 2h1v1h-1zM26 2h1v1h-1zM28 2h3v1h-3zM32 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM9 3h1v1h-1zM12 3h2v1h-2zM16 3h1v1h-1zM18 3h2v1h-2zM22 3h1v1h-1zM24 3h1v1h-1zM26 3h1v1h-1zM28 3h3v1h-3zM32 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM10 4h1v1h-1zM12 4h4v1h-4zM17 4h1v1h-1zM19 4h1v1h-1zM24 4h1v1h-1zM26 4h1v1h-1zM28 4h3v1h-3zM32 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM14 5h3v1h-3zM19 5h1v1h-1zM21 5h2v1h-2zM24 5h1v1h-1zM26 5h1v1h-1zM32 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM24 6h1v1h-1zM26 6h7v1h-7zM9 7h3v1h-3zM14 7h1v1h-1zM16 7h3v1h-3zM1 8h3v1h-3zM5 8h2v1h-2zM10 8h2v1h-2zM13 8h1v1h-1zM15 8h4v1h-4zM21 8h4v1h-4zM30 8h2v1h-2zM0 9h4v1h-4zM7 9h2v1h-2zM10 9h2v1h-2zM16 9h1v1h-1zM19 9h2v1h-2zM23 9h1v1h-1zM26 9h2v1h-2zM29 9h2v1h-2zM32 9h1v1h-1zM3 10h2v1h-2zM6 10h3v1h-3zM10 10h5v1h-5zM17 10h1v1h-1zM21 10h3v1h-3zM26 10h4v1h-4zM31 10h2v1h-2zM2 11h3v1h-3zM7 11h2v1h-2zM11 11h2v1h-2zM14 11h2v1h-2zM19 11h1v1h-1zM22 11h1v1h-1zM26 11h2v1h-2zM29 11h1v1h-1zM31 11h2v1h-2zM2 12h1v1h-1zM4 12h4v1h-4zM10 12h2v1h-2zM15 12h2v1h-2zM18 12h1v1h-1zM22 12h3v1h-3zM28 12h2v1h-2zM31 12h2v1h-2zM1 13h1v1h-1zM4 13h1v1h-1zM9 13h4v1h-4zM19 13h1v1h-1zM21 13h1v1h-1zM24 13h1v1h-1zM27 13h1v1h-1zM31 13h1v1h-1zM1 14h1v1h-1zM3 14h1v1h-1zM6 14h1v1h-1zM9 14h2v1h-2zM13 14h2v1h-2zM19 14h3v1h-3zM26 14h1v1h-1zM28 14h3v1h-3zM0 15h6v1h-6zM7 15h1v1h-1zM9 15h1v1h-1zM11 15h2v1h-2zM14 15h1v1h-1zM16 15h2v1h-2zM20 15h2v1h-2zM25 15h2v1h-2zM30 15h1v1h-1zM0 16h3v1h-3zM4 16h1v1h-1zM6 16h3v1h-3zM11 16h1v1h-1zM14 16h2v1h-2zM20 16h3v1h-3zM25 16h2v1h-2zM28 16h1v1h-1zM30 16h1v1h-1zM3 17h1v1h-1zM8 17h2v1h-2zM13 17h4v1h-4zM18 17h1v1h-1zM20 17h1v1h-1zM22 17h5v1h-5zM28 17h2v1h-2zM31 17h2v1h-2zM1 18h1v1h-1zM3 18h1v1h-1zM6 18h5v1h-5zM12 18h1v1h-1zM15 18h3v1h-3zM20 18h1v1h-1zM22 18h1v1h-1zM24 18h5v1h-5zM30 18h2v1h-2zM1 19h4v1h-4zM7 19h1v1h-1zM13 19h1v1h-1zM16 19h1v1h-1zM19 19h1v1h-1zM22 19h4v1h-4zM28 19h1v1h-1zM31 19h2v1h-2zM1 20h1v1h-1zM3 20h2v1h-2zM6 20h1v1h-1zM9 20h1v1h-1zM12 20h2v1h-2zM20 20h3v1h-3zM27 20h1v1h-1zM29 20h4v1h-4zM0 21h4v1h-4zM5 21h1v1h-1zM7 21h3v1h-3zM12 21h2v1h-2zM15 21h3v1h-3zM19 21h3v1h-3zM23 21h1v1h-1zM25 21h2v1h-2zM32 21h1v1h-1zM2 22h3v1h-3zM6 22h2v1h-2zM9 22h1v1h-1zM12 22h3v1h-3zM17 22h2v1h-2zM21 22h1v1h-1zM23 22h5v1h-5zM29 22h1v1h-1zM31 22h2v1h-2zM1 23h2v1h-2zM7 23h2v1h-2zM10 23h1v1h-1zM13 23h2v1h-2zM16 23h3v1h-3zM26 23h1v1h-1zM29 23h1v1h-1zM0 24h1v1h-1zM2 24h1v1h-1zM5 24h3v1h-3zM9 24h1v1h-1zM13 24h1v1h-1zM15 24h5v1h-5zM22 24h1v1h-1zM24 24h5v1h-5zM31 24h2v1h-2zM8 25h1v1h-1zM11 25h2v1h-2zM17 25h1v1h-1zM19 25h3v1h-3zM24 25h1v1h-1zM28 25h2v1h-2zM0 26h7v1h-7zM10 26h6v1h-6zM19 26h2v1h-2zM23 26h2v1h-2zM26 26h1v1h-1zM28 26h1v1h-1zM0 27h1v1h-1zM6 27h1v1h-1zM8 27h2v1h-2zM14 27h1v1h-1zM20 27h5v1h-5zM28 27h3v1h-3zM32 27h1v1h-1zM0 28h1v1h-1zM2 28h3v1h-3zM6 28h1v1h-1zM9 28h4v1h-4zM14 28h1v1h-1zM16 28h1v1h-1zM18 28h11v1h-11zM30 28h1v1h-1zM0 29h1v1h-1zM2 29h3v1h-3zM6 29h1v1h-1zM8 29h3v1h-3zM13 29h1v1h-1zM18 29h1v1h-1zM20 29h2v1h-2zM23 29h1v1h-1zM27 29h1v1h-1zM31 29h2v1h-2zM0 30h1v1h-1zM2 30h3v1h-3zM6 30h1v1h-1zM8 30h4v1h-4zM17 30h1v1h-1zM20 30h1v1h-1zM22 30h1v1h-1zM26 30h2v1h-2zM0 31h1v1h-1zM6 31h1v1h-1zM8 31h1v1h-1zM10 31h1v1h-1zM16 31h2v1h-2zM19 31h2v1h-2zM22 31h7v1h-7zM32 31h1v1h-1zM0 32h7v1h-7zM9 32h1v1h-1zM11 32h1v1h-1zM13 32h1v1h-1zM15 32h1v1h-1zM17 32h1v1h-1zM19 32h1v1h-1zM21 32h1v1h-1zM23 32h1v1h-1zM25 32h1v1h-1zM28 32h1v1h-1zM30 32h1v1h-1z"/></svg></div>
+        <div class="text">
+          <div class="kicker">Build your own</div>
+          <h2>All the code, 3D-printed parts, wiring and build guide are free.</h2>
+          <div class="url">github.com/amazing8bits/talking-skull</div>
+          <p>Point your phone's camera at the code.</p>
+        </div>
+      </div>
+      <div class="privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 1 1 6 0v3H9z"/></svg><span><b>The skull saves nothing you say.</b> No recordings are kept. Your words go to Claude, an AI, only to write the reply.</span></div>
+    </div>
   </main>
 
   <footer>
@@ -208,6 +286,25 @@ const MODE_NAMES = { skull: "Villain skull", presenter: "Bob, the presenter" };
 const STATE_NAMES = { idle: "Waiting for a visitor", listen: "Listening", think: "Thinking", speak: "Speaking" };
 let mirror = -1;                // audience view: you on screen move the way you move in front of the skull. M flips it.
 try { const m = localStorage.getItem("skull-monitor-mirror"); if (m === "1" || m === "-1") mirror = +m; } catch (e) {}
+
+// ---------------------------------------------------------------- public-screen filters
+// This page is on a big screen in front of kids. Whisper makes up stock phrases from noise ("Thanks for
+// watching!"): those aren't shown at all. Bad words are swapped for #@$%! (also in the skull's lines, just in case).
+const PHANTOMS = [
+  /thanks? (you )?(so much |very much )?for watching/i, /subtitles? (by|created by|provided by)/i,
+  /caption(s|ed|ing)? (by|provided)/i, /transcri(bed|ption|pts?) by/i, /amara\.org/i,
+  /(like and|please|don't forget to) subscribe/i, /see you (in the|next) (next )?video/i,
+  /^\W*(you|uh|um|hmm|mm)\W*$/i, /^\W*$/, /^\s*[\[(].*[\])]\s*$/, /♪/,
+];
+const isPhantom = (text) => PHANTOMS.some((re) => re.test(text.trim()));
+const BAD = new RegExp("\\b(" + [
+  "\\w*fuck\\w*", "\\w*shit\\w*", "\\w*motherf\\w*", "bitch\\w*", "bastards?", "\\w*asshole\\w*", "ass(es)?",
+  "dumbass\\w*", "jackass\\w*", "dick(s|head\\w*)?", "cocks?", "cunt\\w*", "puss(y|ies)", "slut\\w*", "whore\\w*",
+  "fag(s|got\\w*)?", "nigg\\w*", "retard\\w*", "twats?", "wank\\w*", "bollocks", "pricks?", "piss(ed|es|ing)?",
+  "porn\\w*", "tits?", "titties", "boob(s|ies)?",
+].join("|") + ")\\b", "gi");
+const GRAWLIX = "#@$%!&*";
+const clean = (text) => text.replace(BAD, (w) => [...w].map((_, i) => GRAWLIX[i % GRAWLIX.length]).join(""));
 
 // ---------------------------------------------------------------- live state
 const S = {
@@ -255,6 +352,9 @@ function handle(ev) {
     case "heard": addHeard(ev, live); break;
     case "say": addSay(ev, live); break;
   }
+  const active = (ev.kind === "state" && ev.state !== "idle") || (ev.kind === "presence" && ev.on) ||
+    (ev.kind === "targets" && ev.people.length > 0) || (live && ["visitor", "heard", "say"].includes(ev.kind));
+  if (active) markActive();
 }
 
 function setState(st) {
@@ -267,7 +367,7 @@ function setState(st) {
   else if (st === "think" && S.phase === "claude") showPending("thinking");
   else if (st === "think") removePending();
   else if (st !== "speak") removePending();
-  if (st === "listen") { S.listenStart = now(); }
+  if (st === "listen") { S.listenStart = now(); openPair = null; }
 }
 
 // ---------------------------------------------------------------- radar tracks
@@ -311,17 +411,20 @@ const esc = (s) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">
 const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 function addDivider(text, t) {
-  removePending(); skullBubble = null;
+  removePending(); skullBubble = null; openPair = null;
   const d = document.createElement("div"); d.className = "divider"; d.textContent = `${text} · ${clock(t)}`;
   append(d);
 }
 
 function addHeard(ev, live) {
-  removePending(); skullBubble = null;
+  removePending(); skullBubble = null; openPair = null;
+  if (ev.text && isPhantom(ev.text)) ev = { ...ev, text: "" };     // Whisper made it up from noise
+  const text = ev.text ? clean(ev.text) : "";
+  if (text) { openPair = { q: text, a: "", mode: S.mode }; pairs.push(openPair); if (pairs.length > 20) pairs.shift(); }
   const m = document.createElement("div"); m.className = "msg visitor";
   const detail = ev.length ? `${ev.length.toFixed(1)} s of speech → text in ${ev.secs.toFixed(1)} s` : "typed";
   m.innerHTML = `<div class="who">Visitor <em>${detail}</em></div>` +
-    (ev.text ? `<div class="bubble">${esc(ev.text)}</div>` : `<div class="bubble unheard">(couldn't make that out)</div>`);
+    (text ? `<div class="bubble">${esc(text)}</div>` : `<div class="bubble unheard">(couldn't make that out)</div>`);
   append(m);
   if (live) {
     if (ev.secs) $("l-whisper").textContent = `${ev.secs.toFixed(1)} s for ${ev.length.toFixed(1)} s of speech`;
@@ -331,6 +434,8 @@ function addHeard(ev, live) {
 
 function addSay(ev, live) {
   removePending();
+  ev = { ...ev, text: clean(ev.text) };
+  if (openPair) { openPair.a += (openPair.a ? " " : "") + ev.text; openPair.mode = ev.mode; }
   const bob = ev.mode === "presenter";
   // one bubble per reply: a new one for a new Claude reply, a mode change, or after a pause
   if (!skullBubble || skullBubble.dataset.mode !== ev.mode || ev.wait || ev.t > +skullBubble.dataset.end + 1.5) {
@@ -592,9 +697,55 @@ function drawSkull(x, y, s, deg, t) {
   ctx.restore();
 }
 
+// ---------------------------------------------------------------- attract mode
+// After ATTRACT_AFTER_S with nobody there, cycle: a past exchange, how it works, another exchange, the QR code.
+// Anyone the radar sees (or anything the skull does) brings the live view straight back.
+const ATTRACT_AFTER_S = 30, SLIDE_S = 11;
+const SLIDES = ["pair", "how", "pair", "qr"];
+const pairs = [];
+let openPair = null, lastActive = now(), attractOn = false, slideTimer = null, slideStep = 0, pairStep = 0;
+
+function markActive() {
+  lastActive = now();
+  if (attractOn) stopAttract();
+}
+function startAttract() {
+  attractOn = true; slideStep = 0;
+  document.body.classList.add("attract");
+  nextSlide();
+  slideTimer = setInterval(nextSlide, SLIDE_S * 1000);
+}
+function stopAttract() {
+  attractOn = false;
+  clearInterval(slideTimer);
+  document.body.classList.remove("attract");
+  document.querySelectorAll(".slide.show").forEach((el) => el.classList.remove("show"));
+}
+function nextSlide() {
+  const answered = pairs.filter((p) => p.a);
+  for (let tries = 0; tries < SLIDES.length; tries++) {
+    const kind = SLIDES[slideStep++ % SLIDES.length];
+    if (kind === "pair" && !answered.length) continue;
+    if (kind === "pair") {
+      const p = answered[answered.length - 1 - (pairStep++ % answered.length)];   // newest first
+      const a = p.a.length > 260 ? p.a.slice(0, p.a.lastIndexOf(" ", 255)) + "…" : p.a;
+      const bob = p.mode === "presenter";
+      $("slide-pair").querySelector(".q").innerHTML = `<span class="tag">A visitor asked</span>${esc(p.q)}`;
+      const ael = $("slide-pair").querySelector(".a");
+      ael.className = "a" + (bob ? " bob" : "");
+      ael.innerHTML = `<span class="tag">${bob ? "Bob" : "The skull"} replied</span>${esc(a)}`;
+    }
+    document.querySelectorAll(".slide").forEach((el) => el.classList.toggle("show", el.id === `slide-${kind}`));
+    return;
+  }
+}
+function tickAttract() {
+  if (!attractOn && now() - lastActive > ATTRACT_AFTER_S) startAttract();
+}
+
 // ---------------------------------------------------------------- main loop
 function frame() {
-  draw(); tickPipeline(); tickTyping(); tickPending();
+  draw(); tickPipeline(); tickTyping(); tickPending(); tickAttract();
   requestAnimationFrame(frame);
 }
 

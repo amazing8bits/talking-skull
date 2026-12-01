@@ -223,7 +223,8 @@ A screen next to the skull shows the audience what's going on inside it while it
 - **Check left and right:** the view is drawn from the audience's side, with the skull at the top facing you. Walk to your left in front of the skull: your dot should move left on the screen. If it moves the other way, press **M** once (the browser remembers).
 - **On another screen:** to show it on a tablet or a smart TV's browser instead, start `skull.py` with `--monitor-lan`. The log prints the address to open, and both devices must be on the same network.
 - **Head direction** comes from the ESP32's `HEAD` messages, so flash the current firmware. With older firmware, everything else still works.
-- **Privacy:** what visitors say appears on the screen as they say it, but nothing is saved. Refreshing the page shows only the last few exchanges from `skull.py`'s memory, and stopping `skull.py` clears them.
+- **Made for a crowd:** bad words in what visitors say are masked as `#@$%!`, and Whisper's phantom phrases from noise ("Thanks for watching!") are dropped. After 30 s with nobody there, the page cycles through recent exchanges, a "how it works" slide and a QR code to this repo, and anyone stepping up brings the live view back.
+- **Privacy:** a line on screen tells parents the skull saves nothing and keeps no recordings; visitors' words go to Claude only to write the reply. Refreshing the page shows only the last few exchanges from `skull.py`'s memory, and stopping `skull.py` clears them.
 
 Details are in the [host README](../host/README.md#live-monitor).
 
