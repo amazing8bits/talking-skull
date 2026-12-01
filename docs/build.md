@@ -203,8 +203,29 @@ Follow the [host README](../host/README.md) and [firmware README](../firmware/sk
 | Switch eye artwork | `LOOK HAZEL`, then `LOOK GLOW` |
 | Neck by hand / back to tracking | `NECK -20`, then `TRACK` |
 | Calibrate turning toward the talker | `python skull.py --calibrate-doa --port ...` |
+| Live monitor | open http://localhost:8765 while `skull.py` runs |
 
 The ESP32 prints a status line every 2 seconds (radar frames, whether someone is in the zone, eye frame rate) and repeats its `PRESENCE` state, so the Mac recovers if it starts late.
+
+## 10. Live monitor for the audience
+
+A screen next to the skull shows the audience what's going on inside it while it talks. It's a web page that `skull.py` serves itself, so there's nothing extra to install or start, and it needs no internet.
+
+![The live monitor while the skull answers a visitor](images/live-monitor.jpg)
+
+*The live monitor during a visit: the radar view from above with the visitor and where the head is pointing, the conversation so far, and each stage of the pipeline with its live readings.*
+
+- **Open it:** with `skull.py` running, open **http://localhost:8765** in a browser on the Mac. Put that window on a TV or second monitor facing the crowd and double-click it (or press **F**) for full screen.
+- **What it shows:**
+  - **What it senses:** a top-down radar view with each person the radar sees, a cyan wedge with sound waves pointing at whoever is talking, red beams for where the head is looking, and a little skull that turns and opens its jaw along with the real one.
+  - **Conversation:** what Whisper heard and how long that took, then the reply appearing word by word as the skull says it.
+  - **The pipeline:** radar → mic array → Whisper → Claude → voice → servos, each with a one-line explanation, the active stage lit up, and live readings.
+- **Check left and right:** the view is drawn from the audience's side, with the skull at the top facing you. Walk to your left in front of the skull: your dot should move left on the screen. If it moves the other way, press **M** once (the browser remembers).
+- **On another screen:** to show it on a tablet or a smart TV's browser instead, start `skull.py` with `--monitor-lan`. The log prints the address to open, and both devices must be on the same network.
+- **Head direction** comes from the ESP32's `HEAD` messages, so flash the current firmware. With older firmware, everything else still works.
+- **Privacy:** what visitors say appears on the screen as they say it, but nothing is saved. Refreshing the page shows only the last few exchanges from `skull.py`'s memory, and stopping `skull.py` clears them.
+
+Details are in the [host README](../host/README.md#live-monitor).
 
 ## Tuning the performance
 
@@ -229,4 +250,6 @@ All in the settings block at the top of `skull.py`:
 | Jaw buzzes when closed | `JAW_CLOSED_US` drives it into its stop; back it off |
 | ESP32 resets when servos move | Servos are drawing from USB; give them their own supply |
 | Speaker buzz or hum | See [Speaker](#4-speaker) |
+| Monitor page won't load | `skull.py` isn't running, or the log says `Live monitor off: port 8765 is busy` (another copy is running; stop it, or use `--monitor-port`) |
+| People move the wrong way on the monitor | Press **M** on the monitor page |
 | Whisper hears words in silence | Common phantom phrases are already filtered in `HALLUCINATIONS`; add any new ones there |
