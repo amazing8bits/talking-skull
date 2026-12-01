@@ -122,9 +122,9 @@
     color: var(--faint); font-size: 1.3em; z-index: 1;
   }
   .step .n { font-size: 0.72em; color: var(--faint); font-weight: 700; letter-spacing: 0.1em; }
-  .step h3 { margin: 0.05em 0 0.15em; font-size: 1.08em; }
-  .step p { margin: 0; color: var(--muted); font-size: 0.82em; line-height: 1.3; }
-  .step .live { margin-top: 0.5em; font-size: 0.95em; font-weight: 600; min-height: 1.4em; display: flex; align-items: center; gap: 0.6em; white-space: nowrap; overflow: hidden; }
+  .step h3 { margin: 0.05em 0 0.15em; font-size: 1.25em; }
+  .step p { margin: 0; color: #b4afbd; font-size: 1.02em; line-height: 1.25; }
+  .step .live { margin-top: 0.45em; font-size: 1.02em; font-weight: 600; min-height: 1.4em; display: flex; align-items: center; gap: 0.6em; white-space: nowrap; overflow: hidden; }
   .step.on { --c: var(--amber); border-color: var(--c); box-shadow: 0 0 0 1px var(--c), 0 0 26px -6px var(--c); background: var(--panel-2); }
   .step.on h3 { color: var(--c); }
   #s-radar.on { --c: var(--amber); } #s-mics.on { --c: var(--cyan); }
@@ -317,17 +317,17 @@
 
   <footer>
     <div class="step" id="s-radar"><div class="n">1 · SEE</div><h3>Radar</h3>
-      <p>24 GHz radar tracks up to 3 people and wakes the skull</p><div class="live num" id="l-radar">–</div></div>
+      <p>Spots people and wakes the skull</p><div class="live num" id="l-radar">–</div></div>
     <div class="step" id="s-mics"><div class="n">2 · HEAR</div><h3>Mic array</h3>
-      <p>4 mics; tiny timing differences show who's talking</p><div class="live num"><div class="meter"><b id="l-level"></b></div><span id="l-mics"></span></div></div>
+      <p>4 mics hear who's talking</p><div class="live num"><div class="meter"><b id="l-level"></b></div><span id="l-mics"></span></div></div>
     <div class="step" id="s-whisper"><div class="n">3 · UNDERSTAND</div><h3>Whisper</h3>
-      <p>Turns speech into text, right here on the Mac</p><div class="live num" id="l-whisper">–</div></div>
+      <p>Turns speech into text, on this Mac</p><div class="live num" id="l-whisper">–</div></div>
     <div class="step" id="s-claude"><div class="n">4 · THINK</div><h3>Claude</h3>
       <p>AI writes the reply, in character</p><div class="live num" id="l-claude">–</div></div>
     <div class="step" id="s-voice"><div class="n">5 · SPEAK</div><h3>Voice</h3>
-      <p>Mac text-to-speech, pitched down and cleaned up</p><div class="live num" id="l-voice">–</div></div>
+      <p>Text-to-speech, pitched down</p><div class="live num" id="l-voice">–</div></div>
     <div class="step" id="s-servos"><div class="n">6 · MOVE</div><h3>Servos</h3>
-      <p>ESP32 moves the jaw per syllable and turns the head</p><div class="live num"><div class="meter"><b id="l-jaw"></b></div><span id="l-head"></span></div></div>
+      <p>Move the jaw and turn the head</p><div class="live num"><div class="meter"><b id="l-jaw"></b></div><span id="l-head"></span></div></div>
   </footer>
 
   <div id="offline">Reconnecting to the skull…</div>
@@ -335,8 +335,8 @@
 <script>
 "use strict";
 // ---------------------------------------------------------------- settings
-const RANGE_MM = 3000;          // radar view depth drawn
-const ZONE = { x: 1500, y: 2500 }; // the ESP32's greeting zone (ZONE_MAX_X / ZONE_MAX_Y)
+const ZONE = { x: 1500, y: 2500 }; // the ESP32's greeting zone (ZONE_MAX_X / ZONE_MAX_Y): the radar only reports people in it
+const RANGE_MM = Math.hypot(ZONE.x, ZONE.y);   // the view is fitted to the zone; the fan is drawn out to its far corners
 const FOV_DEG = 60;             // radar field of view, each side
 const PERSON_FADE_S = 1.5;      // keep drawing someone this long after the radar loses them
 const MODE_NAMES = { skull: "Villain skull", presenter: "Bob, the presenter" };
@@ -624,7 +624,9 @@ function tickPipeline() {
 // ---------------------------------------------------------------- radar drawing
 const cv = $("radar"), ctx = cv.getContext("2d");
 let W = 0, H = 0, DPR = 1;
+let FS = 16;                     // body font size in px (it follows the window width), read on resize, not every frame
 function resize() {
+  FS = parseFloat(getComputedStyle(document.body).fontSize) || 16;
   const r = cv.getBoundingClientRect();
   DPR = window.devicePixelRatio || 1;
   W = r.width; H = r.height;
@@ -642,10 +644,9 @@ function draw() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, W, H);
   if (W < 50 || H < 50) return;
-  const fs = parseFloat(getComputedStyle(document.body).fontSize);
-  const top = fs * 3.2, pad = fs * 1.2;
-  const halfW = RANGE_MM * Math.sin(FOV_DEG * Math.PI / 180);
-  const k = Math.min((W - 2 * pad) / (2 * halfW), (H - top - pad) / RANGE_MM);
+  const fs = FS;
+  const top = fs * 3.2, pad = fs * 0.8;
+  const k = Math.min((W - 2 * pad) / (2 * ZONE.x * 1.12), (H - top - pad) / (ZONE.y * 1.05));
   const ox = W / 2, oy = top;
   const P = (x, y) => [ox - mirror * x * k, oy + y * k];      // mm (x = the skull's right) -> screen
   const dirAng = (deg) => Math.atan2(Math.cos(deg * Math.PI / 180), -mirror * Math.sin(deg * Math.PI / 180)); // canvas angle
@@ -666,11 +667,17 @@ function draw() {
   // range rings
   ctx.lineWidth = 1; ctx.strokeStyle = C.line; ctx.fillStyle = C.faint;
   ctx.font = `${fs * 0.8}px ui-sans-serif, system-ui, sans-serif`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-  for (let m = 1; m <= 3; m++) {
-    ctx.beginPath(); ctx.arc(ox, oy, m * 1000 * k, Math.min(a0, a1), Math.max(a0, a1)); ctx.stroke();
-    const [lx, ly] = P(0, m * 1000);
-    ctx.fillText(`${m} m`, lx + 6, ly - fs * 0.6);
+  ctx.textBaseline = "bottom";
+  const seenHalf = (W / 2 - fs * 2.5) / k;       // mm to each side that fit on screen, leaving room for a label
+  for (let m = 1; m <= 2; m++) {
+    const r = m * 1000;
+    ctx.beginPath(); ctx.arc(ox, oy, r * k, Math.min(a0, a1), Math.max(a0, a1)); ctx.stroke();
+    // label where the ring meets the fan's edge on the right (or the screen edge), clear of the middle where people walk
+    const deg = Math.min(FOV_DEG, Math.asin(Math.min(1, seenHalf / r)) * 180 / Math.PI);
+    const la = dirAng(-mirror * deg);
+    ctx.fillText(`${m} m`, ox + Math.cos(la) * r * k + 5, oy + Math.sin(la) * r * k - 3);
   }
+  ctx.textBaseline = "middle";
   ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + Math.cos(a0) * RANGE_MM * k, oy + Math.sin(a0) * RANGE_MM * k);
   ctx.moveTo(ox, oy); ctx.lineTo(ox + Math.cos(a1) * RANGE_MM * k, oy + Math.sin(a1) * RANGE_MM * k); ctx.stroke();
   // greeting zone
