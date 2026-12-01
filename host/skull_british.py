@@ -33,6 +33,7 @@ if __name__ == "__main__":
     if voice is None:
         sys.exit("No British English voice found. Add one in System Settings > Accessibility > "
                  "Spoken Content > System Voice > Manage Voices > English (United Kingdom).")
+    skull.SKULL.engine = "say"   # a macOS British voice, not the Kokoro villain voice
     skull.SKULL.voice, skull.SKULL.rate, skull.SKULL.pitch = voice, SAY_RATE, PITCH_DROP
     skull.log(f"Voice: {voice} at {SAY_RATE} wpm")
     skull.main()

@@ -3,7 +3,7 @@
 Talking skull brain for the M4 Mac mini.
 
 Loop:  radar presence -> greet -> listen (mic + VAD) -> Whisper (MLX, on-device)
-       -> Claude (streamed) -> macOS `say` TTS, sentence by sentence -> speaker
+       -> Claude (streamed) -> text to speech (Kokoro, on the Mac), sentence by sentence -> speaker
        -> jaw values sent to the ESP32 in sync with the audio.
 
 Quick tests:
@@ -14,6 +14,7 @@ Quick tests:
     python skull.py --link udp --esp-ip 192.168.1.50
     python skull.py --calibrate-doa --port /dev/cu.usbmodem1101   # once: lets the head turn to whoever talks
     Live behind-the-scenes monitor for the audience: open http://localhost:8765 in a browser while it runs
+    python skull.py ... --skull-voice onyx      # the skull's voice: alan (default), onyx or ralph
 
 Modes (say it to the skull, or pick one at startup with --mode):
     "switch to presenter mode"   Bob, a friendly teacher who explains how the skull was built:
@@ -33,6 +34,7 @@ ESP32 line protocol (plain text, one message per line, \n terminated):
 """
 
 import argparse
+import dataclasses
 import itertools
 import json
 import math
@@ -60,6 +62,19 @@ import sounddevice as sd
 CLAUDE_MODEL = "claude-haiku-5-5"        # fastest; try "claude-sonnet-5-5" for wittier answers
 MAX_REPLY_TOKENS = 400                   # hard cap on a reply (the prompts ask for 1 to 4 short sentences)
 WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo"   # "mlx-community/whisper-tiny" if you want it even faster
+# The skull's voice (or pick one per run with --skull-voice). All run on the Mac, no internet:
+#   "onyx"  - Kokoro's deepest neural voice (American), deepened. setup.sh downloads it into models/kokoro
+#   "alan"  - Piper's Alan (British), deepened. setup.sh downloads it into models/piper
+#   "ralph" - the macOS voice below (SAY_VOICE)
+# If the chosen one can't load, the skull falls back to Ralph.
+SKULL_VOICE = "alan"                      # quickest of the three to start talking
+KOKORO_VOICE = "am_onyx"                 # Kokoro's deepest voice; others: bm_lewis, am_echo, am_michael, bm_fable...
+KOKORO_SPEED = 0.9                       # 1.0 = normal; lower is slower and more menacing
+KOKORO_PITCH_DROP = 0.82                 # like PITCH_DROP: 0.82 brings Onyx down to Ralph's depth
+PIPER_VOICE = "en_GB-alan-medium"        # a Piper voice in models/piper (.onnx + .onnx.json)
+PIPER_SPEED = 0.9
+PIPER_PITCH_DROP = 0.82
+MODELS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
 SAY_VOICE = "Ralph"                      # run `say -v '?'` to list voices. Ralph/Fred/Daniel all work
 SAY_RATE = 165                           # words per minute
 PITCH_DROP = 0.92                        # 1.0 = normal; <1 makes the voice deeper (and a little slower).
@@ -149,7 +164,8 @@ Next stop: Maker Faire Philadelphia. Normally you are a theatrical villain skull
 - How a conversation works: a 24 gigahertz mmWave radar (HLK-LD2450) on the spine notices someone walking up and tracks \
 up to three people. Your eyes wake up, your head turns toward them, and you greet them. A far-field microphone array \
 listens, Whisper turns the speech into text right on the Mac (no audio leaves the building), Claude from Anthropic \
-writes the reply, and the Mac's built-in text-to-speech says it, starting as soon as the first sentence is ready. \
+writes the reply, and an AI voice called Piper, running on the Mac, says it in a deep villain voice (Bob's own \
+voice is the Mac's built-in text-to-speech), starting as soon as the first sentence is ready. \
 With several people, the tiny time differences between the array's four mics show who is talking, and your head turns to them.
 - The brain is an M4 Mac mini running Python, hidden nearby (not inside the skull). Inside, an ESP32-S3 microcontroller handles the real-time \
 jobs: radar, neck, jaw and eyes. They talk over a USB cable with simple text messages, like "JAW 200", 50 times a second.
@@ -382,6 +398,10 @@ class Mode:
     pitch: float              # 1.0 = natural; <1 deeper
     look: str                 # eye set on the ESP32 (firmware/skull_esp32/eye_sets.h)
     clarity: bool = False     # run the voice through clarify() before playing it
+    engine: str = "say"       # "say" (macOS voice, `rate` in words per minute), "kokoro" or "piper" (`speed`, 1 = normal)
+    speed: float = 1.0
+    jaw_band: tuple = (250, 3500)    # frequencies (Hz) the jaw's syllable finder listens to
+    jaw_floor_db: float = None       # syllables quieter than this (dB below the loud parts) don't open the jaw
 
 
 SKULL = Mode("skull", SYSTEM_PROMPT, GREETINGS, GOODBYES,
@@ -389,6 +409,25 @@ SKULL = Mode("skull", SYSTEM_PROMPT, GREETINGS, GOODBYES,
              didnt_hear="Speak up, mortal! I cannot hear you over the screams.",
              error_line="My powers falter! Ask me again, mortal.",
              voice=SAY_VOICE, rate=SAY_RATE, pitch=PITCH_DROP, look="glow", clarity=CLARITY)
+# --skull-voice name -> how it's made, and how the jaw reads it. Each voice has its own rhythm, so the jaw's
+# syllable finder is tuned per voice (counted against real syllables on test sentences): jaw_band is the range of
+# frequencies it listens to (the neural voices' crisp consonants read as extra syllables unless it listens to
+# vowels only), jaw_floor_db ignores bumps that far below the loud parts (Alan's breathy word endings).
+SKULL_VOICES = {
+    "onyx": dict(engine="kokoro", voice=KOKORO_VOICE, speed=KOKORO_SPEED, pitch=KOKORO_PITCH_DROP,
+                 jaw_band=(250, 1000)),
+    "alan": dict(engine="piper", voice=PIPER_VOICE, speed=PIPER_SPEED, pitch=PIPER_PITCH_DROP,
+                 jaw_band=(250, 1000), jaw_floor_db=-12),
+    "ralph": dict(engine="say", voice=SAY_VOICE, rate=SAY_RATE, pitch=PITCH_DROP),
+}
+
+
+def use_skull_voice(name):
+    for key, value in {"jaw_band": (250, 3500), "jaw_floor_db": None, **SKULL_VOICES[name]}.items():
+        setattr(SKULL, key, value)
+
+
+use_skull_voice(SKULL_VOICE)
 PRESENTER = Mode("presenter", PRESENTER_PROMPT, PRESENTER_GREETINGS, PRESENTER_GOODBYES,
                  switch_line="Presenter mode! Hello, I'm Bob. I'm a talking skull, "
                              "and I'd love to tell you how I was built. What would you like to know?",
@@ -1146,6 +1185,91 @@ def finish_calibration(vd, frames, spectra, base):
 # ----------------------------------------------------------------------------
 # Text to speech: macOS `say`, deepened, played with jaw sync
 # ----------------------------------------------------------------------------
+_kokoro = None
+# Laughs aren't dictionary words, so Kokoro guesses: "Mwahaha" comes out "em-wa-ha-huh" and "Bwahaha" "bee-wa-ha-huh".
+# Ha, Haha, Mwahaha, Muahaha, Bwahaha (any length) get exact sounds instead: a rolling "mwaaah-haa-haa".
+_LAUGH = re.compile(r"\b(mw|mu|bw|bu|m|b)?((?:h+a+h*)+|a(?:h+a+h*)+)\b", re.I)
+
+
+def laugh_sounds(match):
+    """Kokoro phonemes for one laugh word, or None if it's a real word (aha)."""
+    prefix, body = (match.group(1) or "").lower(), match.group(2).lower()
+    if not prefix and body.startswith("a"):
+        return None
+    has = len(re.findall(r"h+a+", body)) or 1
+    if prefix:
+        return ("mw" if prefix[0] == "m" else "bw") + "ˈɑː" + "hɑː" * has
+    return "hˈɑː" + "hɑː" * (has - 1)
+
+
+def to_phonemes(text, phonemize, only_if_laughing=False):
+    """The sentence as phonemes, with its laughs pronounced properly. With only_if_laughing, None if it has none
+    (Kokoro reads plain text itself)."""
+    parts, pos = [], 0
+    for m in _LAUGH.finditer(text):
+        sounds = laugh_sounds(m)
+        if sounds is None:
+            continue
+        if text[pos:m.start()].strip():
+            parts.append(phonemize(text[pos:m.start()]))
+        parts.append(sounds)
+        pos = m.end()
+    if not parts and only_if_laughing:
+        return None
+    if text[pos:].strip():
+        parts.append(phonemize(text[pos:]))
+    return " ".join(parts)
+
+
+_piper = None
+
+
+def piper_voice():
+    """(Piper voice, phonemizer), loaded on first use, or None if Piper or the voice isn't installed.
+    Piper's own phonemizer is broken in its macOS release (it looks for its espeak-ng data in the folder it was
+    built in), so the text is turned into phonemes with the espeak-ng that Kokoro's install brings, and handed
+    to the voice as phonemes."""
+    global _piper
+    if _piper is None:
+        try:
+            import espeakng_loader
+            from phonemizer.backend import EspeakBackend
+            from phonemizer.backend.espeak.wrapper import EspeakWrapper
+            from piper import PiperVoice
+            EspeakWrapper.set_library(espeakng_loader.get_library_path())
+            EspeakWrapper.set_data_path(espeakng_loader.get_data_path())
+            voice = PiperVoice.load(os.path.join(MODELS_DIR, "piper", PIPER_VOICE + ".onnx"))
+            lang = {"en": "en-gb"}.get(voice.config.espeak_voice, voice.config.espeak_voice)
+            backend = EspeakBackend(lang, preserve_punctuation=True, with_stress=True)
+            _piper = (voice, lambda t: backend.phonemize([t], strip=True)[0])
+        except Exception as e:                       # missing package or model files
+            log(f"Piper voice unavailable ({e}); the skull will use the macOS voice {SAY_VOICE}. Run setup.sh.")
+            _piper = False
+    return _piper or None
+
+
+def piper_say(text, speed):
+    from piper import SynthesisConfig
+    voice, phonemize = piper_voice()
+    ids = voice.phonemes_to_ids(list(to_phonemes(text, phonemize)))
+    audio = voice.phoneme_ids_to_audio(ids, SynthesisConfig(length_scale=1 / speed))
+    return np.asarray(audio, dtype=np.float32), voice.config.sample_rate
+
+
+def kokoro_voice():
+    """The Kokoro text-to-speech model, loaded on first use (about a second), or None if it isn't installed."""
+    global _kokoro
+    if _kokoro is None:
+        try:
+            from kokoro_onnx import Kokoro
+            d = os.path.join(MODELS_DIR, "kokoro")
+            _kokoro = Kokoro(os.path.join(d, "kokoro-v1.0.onnx"), os.path.join(d, "voices-v1.0.bin"))
+        except Exception as e:                       # missing package or model files
+            log(f"Kokoro voice unavailable ({e}); the skull will use the macOS voice {SAY_VOICE}. Run setup.sh.")
+            _kokoro = False
+    return _kokoro or None
+
+
 class Mouth:
     def __init__(self, link, device=None, mode=SKULL):
         self.link = link
@@ -1156,23 +1280,37 @@ class Mouth:
 
     def synth(self, text):
         """Render text to (samples to play, sample_rate, samples for the jaw), all float32."""
+        m = self.mode
+        if m.engine == "kokoro" and kokoro_voice() is not None:
+            phonemes = to_phonemes(text, lambda t: kokoro_voice().tokenizer.phonemize(t, "en-us"), only_if_laughing=True)
+            audio, sr = kokoro_voice().create(phonemes or text, voice=m.voice, speed=m.speed, lang="en-us",
+                                              is_phonemes=phonemes is not None)
+            audio = np.asarray(audio, dtype=np.float32)
+        elif m.engine == "piper" and piper_voice() is not None:
+            audio, sr = piper_say(text, m.speed)
+        else:
+            if m.engine != "say":                    # the voice didn't load: the skull keeps talking, as Ralph
+                m = dataclasses.replace(m, engine="say", voice=SAY_VOICE, rate=SAY_RATE, pitch=PITCH_DROP)
+            audio, sr = self._say(text, m)
+        speech = deepen(audio, m.pitch)
+        # play the cleaned-up audio, but drive the jaw from the original: compression flattens the
+        # loudness dips between syllables that the jaw sync looks for
+        return (clarify(speech, sr) if m.clarity else speech), sr, speech
+
+    def _say(self, text, m):
         self._n += 1
         path = os.path.join(self.tmpdir, f"s{self._n}.wav")
-        m = self.mode
         subprocess.run(["say", "-v", m.voice, "-r", str(m.rate), "-o", path,
                         "--data-format=LEI16@22050", text], check=True)
         with wave.open(path, "rb") as w:
             sr = w.getframerate()
             raw = w.readframes(w.getnframes())
         os.remove(path)
-        audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
-        speech = deepen(audio, m.pitch)
-        # play the cleaned-up audio, but drive the jaw from the original: compression flattens the
-        # loudness dips between syllables that the jaw sync looks for
-        return (clarify(speech, sr) if m.clarity else speech), sr, speech
+        return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0, sr
 
     def play(self, audio, sr, jaw_audio=None):
-        env = jaw_envelope(audio if jaw_audio is None else jaw_audio, sr, JAW_FPS)
+        env = jaw_envelope(audio if jaw_audio is None else jaw_audio, sr, JAW_FPS,
+                           band=self.mode.jaw_band, floor_db=self.mode.jaw_floor_db)
         audio, sr = self._fit_device(audio, sr)
         stop = threading.Event()
         t0 = [None]
@@ -1294,14 +1432,14 @@ def find_syllables(db, delta):
     return peaks, valleys
 
 
-def jaw_envelope(audio, sr, fps):
+def jaw_envelope(audio, sr, fps, band=(250, 3500), floor_db=None):
     """Jaw positions (0-255, one per 1/fps s) with one open-close per syllable.
 
     Loudness alone merges fast syllables into one long "open", so instead this finds each
     syllable's loudness peak and the dip between syllables, then opens the jaw at every peak
     (wider for louder syllables) and closes it at every dip and in pauses."""
     hop = max(1, sr // 100)                        # analyse at 100 frames/s
-    voice = speech_band(audio, sr)
+    voice = speech_band(audio, sr, *band)
     n = int(np.ceil(len(voice) / hop))
     padded = np.zeros(n * hop, dtype=np.float32)
     padded[:len(voice)] = voice
@@ -1317,7 +1455,7 @@ def jaw_envelope(audio, sr, fps):
     loud = db > JAW_GATE_DB
 
     peaks, valleys = find_syllables(db, JAW_SYLLABLE_DB)
-    peaks = [p for p in peaks if loud[p]]
+    peaks = [p for p in peaks if loud[p] and (floor_db is None or db[p] > floor_db)]
 
     # key points: closed at valleys and silences, open at peaks
     t_key, v_key = [0.0], [0.0]
@@ -1458,6 +1596,9 @@ def run(args):
         MONITOR.start(args.monitor_port, lan=args.monitor_lan)
     link = Link("off" if args.text else args.link, port=args.port, esp_ip=args.esp_ip, udp_port=args.udp_port)
     mouth = Mouth(link, device=args.out_device)
+    t = time.time()
+    mouth.synth("Ready.")                                    # load and warm up the skull's voice
+    log(f"Skull voice: {SKULL.voice} ({SKULL.engine}, ready in {time.time() - t:.1f}s)")
     brain = Brain()
     ears = None if args.text else Ears(device=args.in_device)
     tracker = start_speaker_tracking(link, ears)
@@ -1571,9 +1712,13 @@ def main():
                    help=f"port for the live monitor page (default {MONITOR_PORT}; 0 = off)")
     p.add_argument("--monitor-lan", action="store_true",
                    help="let other devices on the network open the monitor (a tablet or TV next to the skull)")
+    p.add_argument("--skull-voice", choices=list(SKULL_VOICES), default=None,
+                   help=f"the skull's voice (default {SKULL_VOICE}): onyx (Kokoro), alan (Piper) or ralph (macOS)")
     p.add_argument("--mode", choices=list(MODES), default="skull",
                    help='mode at startup; say "switch to presenter mode" / "switch to skull mode" to change it')
     args = p.parse_args()
+    if args.skull_voice:
+        use_skull_voice(args.skull_voice)
 
     if args.list_devices:
         print(sd.query_devices())

@@ -234,7 +234,7 @@ Details are in the [host README](../host/README.md#live-monitor).
 
 All in the settings block at the top of `skull.py`:
 
-- **Voice:** `SAY_VOICE`, `SAY_RATE`, and `PITCH_DROP` (below 1.0 makes it deeper; much below 0.9 gets muddy on a small speaker). `skull_british.py` uses a natural-pitch British voice instead.
+- **Voice:** `SKULL_VOICE` (or `--skull-voice`) picks `alan` (Piper, British, the default: the quickest to start talking), `onyx` (Kokoro, American) or `ralph` (the original macOS voice). The neural voices run on the Mac, slowed and deepened to Ralph's depth (`KOKORO_*`, `PIPER_*`). They were picked over the macOS voices (Ralph, and the Enhanced Evan, Nathan and Tom) because they are as deep and menacing as Ralph but easier to understand. `skull_british.py` uses a natural-pitch British voice instead.
 - **Clarity:** `CLARITY` cuts the bass a 2" speaker can't play (`CLARITY_HIGHPASS_HZ`), boosts the consonant band around 3 kHz (`CLARITY_PRESENCE_DB`), evens out the level and plays it near full scale. It made the voice noticeably easier to understand; the jaw still follows the unprocessed speech. It applies to skull mode; Bob's voice is already clear.
 - **Personality:** `SYSTEM_PROMPT`, `GREETINGS` and `GOODBYES`. The skull is a theatrical, boastful villain who is secretly delighted by visitors, keeps it family friendly, compliments costumes and never asks for personal details.
 - **Presenter mode:** say "switch to presenter mode" and the skull becomes Bob, a teacher who explains how it was built, with a British voice and hazel eyes. His facts are in `PRESENTER_PROMPT`; "switch to skull mode" goes back. See the [host README](../host/README.md#modes).

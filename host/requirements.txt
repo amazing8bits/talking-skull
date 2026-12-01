@@ -7,3 +7,5 @@ pyserial
 scipy
 pyusb
 libusb-package
+kokoro-onnx
+piper-tts

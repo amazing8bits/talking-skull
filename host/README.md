@@ -33,7 +33,7 @@ Say it to the skull at any point in a conversation:
 | Say | Mode | Persona | Voice | Eyes |
 |---|---|---|---|---|
 | "Switch to presenter mode" | `presenter` | Bob, a friendly teacher who explains what the skull is and how it was built | British (`PRESENTER_VOICES`) | Hazel, white sclera |
-| "Switch to skull mode" | `skull` | The Halloween villain | Deep (`SAY_VOICE`) | Glowing red pupils, black sclera |
+| "Switch to skull mode" | `skull` | The Halloween villain | Deep: Piper's Alan, deepened (`SKULL_VOICE`) | Glowing red pupils, black sclera |
 
 "Presentation mode", "Halloween mode" and "go back to skull mode" work too. The command is handled on the Mac and never goes to Claude. The mode stays until it's switched again; to start in presenter mode (at a Maker Faire, say), add `--mode presenter` to `SKULL_ARGS` in `.env`.
 
@@ -105,6 +105,14 @@ It needs three things:
 
 ## Tuning
 
-The settings at the top of `skull.py` cover the voice (`SAY_VOICE`, `SAY_RATE`, `PITCH_DROP`, and `CLARITY`, which cleans the skull voice up for the small speaker), listening (`END_SILENCE`, `SPEECH_OVER_NOISE`), and jaw sync (`JAW_LEAD_MS`, `JAW_SYLLABLE_DB`, `JAW_MIN_OPEN`). The skull's personality is in `SYSTEM_PROMPT`, and Bob's in `PRESENTER_PROMPT` with his voice in `PRESENTER_VOICES`, `PRESENTER_RATE` and `PRESENTER_PITCH`.
+The settings at the top of `skull.py` cover the voice (`SKULL_VOICE`, the `KOKORO_*` and `PIPER_*` settings, and `CLARITY`, which cleans the skull voice up for the small speaker), listening (`END_SILENCE`, `SPEECH_OVER_NOISE`), and jaw sync (`JAW_LEAD_MS`, `JAW_SYLLABLE_DB`, `JAW_MIN_OPEN`). The skull's personality is in `SYSTEM_PROMPT`, and Bob's in `PRESENTER_PROMPT` with his voice in `PRESENTER_VOICES`, `PRESENTER_RATE` and `PRESENTER_PITCH`.
 
-Better voices: System Settings → Accessibility → Spoken Content → System Voice → Manage Voices.
+**The skull's voice** is one of three, all running on the Mac with no internet, picked with `SKULL_VOICE` or per run with `--skull-voice` (for example `SKULL_ARGS="... --skull-voice onyx"` in `.env`):
+
+| `--skull-voice` | Voice | |
+|---|---|---|
+| `onyx` | [Kokoro](https://github.com/thewh1teagle/kokoro-onnx)'s deepest voice, American | Slowed (`KOKORO_SPEED = 0.9`) and deepened (`KOKORO_PITCH_DROP = 0.82`) to the old Ralph voice's depth, but much easier to understand. About 0.2–1 s to voice a sentence |
+| `alan` (default) | [Piper](https://github.com/OHF-Voice/piper1-gpl)'s Alan, British | Slowed and deepened the same way (`PIPER_*`). About 0.1 s a sentence, so the skull starts answering sooner |
+| `ralph` | The macOS voice `SAY_VOICE` | The original: deepest, hardest to understand (`SAY_RATE`, `PITCH_DROP`) |
+
+`setup.sh` installs both engines and downloads the voices (about 350 MB and 60 MB) into `models/` (git-ignored). The next sentence is always prepared while one plays. Laughs aren't dictionary words, so the neural voices would mangle them ("Mwahaha" came out "em-wa-ha-huh"); `skull.py` gives them exact sounds instead, a rolling "mwaaah-haa-haa" for Ha, Haha, Mwahaha, Muahaha and Bwahaha of any length. Piper's macOS release can't find its own pronunciation data, so `skull.py` phonemizes Alan's text with the espeak-ng that comes with Kokoro. If the chosen voice can't load, the skull falls back to Ralph. The jaw's syllable finder is tuned per voice in `SKULL_VOICES` (`jaw_band`, `jaw_floor_db`): the neural voices' crisp consonants and Alan's breathy word endings made the jaw flap on extra "syllables" (Alan opened it 120 times for 94 syllables) until it listened only to vowel frequencies and ignored quiet bumps. Bob uses the macOS voices (better ones: System Settings → Accessibility → Spoken Content or Live Speech → Voice → Manage Voices).
