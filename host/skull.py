@@ -71,6 +71,7 @@ CLARITY_PRESENCE_DB = 6.0                # boost around 3 kHz, where consonants 
 # Live monitor: a web page showing the radar, where voices come from, what the skull heard and what it says,
 # for people watching. Open http://localhost:8765 (or the Mac's address with --monitor-lan). 0 turns it off.
 MONITOR_PORT = 8765
+STATS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "monitor_stats.json")   # today's counts only
 
 # Turning toward whoever is talking: while listening, the tiny time differences between the mic array's four raw
 # mics say where the voice comes from, that picks which radar target is speaking, and the ESP32 turns the head
@@ -200,7 +201,7 @@ class Monitor:
     """The live behind-the-scenes page (monitor.html): skull.py serves it and pushes what happens to every open
     browser as Server-Sent Events (one JSON object per event, with "kind"). A browser that connects late gets the
     current state and the recent conversation first. With no browser open, emit() just keeps the latest state."""
-    STICKY = ("config", "mode", "state", "presence", "targets", "head", "focus")   # latest value is the state
+    STICKY = ("config", "mode", "state", "presence", "targets", "head", "focus", "stats")   # latest value is the state
     CHAT = ("visitor", "heard", "say", "bye")                                    # replayed to late browsers
 
     def __init__(self):
@@ -293,6 +294,75 @@ class Monitor:
 
 
 MONITOR = Monitor()
+
+class DayStats:
+    """Today's numbers for the live monitor: visitors greeted, conversations, questions, the longest chat and the
+    most-asked questions. The counts are kept in STATS_FILE so a restart mid-day doesn't lose them; what people
+    said is only ever kept in memory (the most-asked questions start over when skull.py restarts)."""
+    COUNTS = ("visitors", "conversations", "questions", "longest_questions", "longest_secs")
+
+    def __init__(self, path):
+        self.path = path
+        self.asked = {}                   # normalized question -> [count, latest wording]
+        self._reset()
+        try:
+            with open(path) as f:
+                saved = json.load(f)
+            if saved.get("date") == self.date:
+                for k in self.COUNTS:
+                    setattr(self, k, type(getattr(self, k))(saved.get(k, 0)))
+        except (OSError, ValueError, TypeError):
+            pass
+        self.visit_start, self.visit_questions = None, 0
+
+    def _reset(self):
+        self.date = time.strftime("%Y-%m-%d")
+        self.visitors = self.conversations = self.questions = self.longest_questions = 0
+        self.longest_secs = 0.0
+        self.asked = {}
+
+    def _new_day(self):
+        if time.strftime("%Y-%m-%d") != self.date:
+            self._reset()
+
+    def visitor(self):
+        self._new_day()
+        self.visitors += 1
+        self.visit_start, self.visit_questions = time.time(), 0
+        self._changed()
+
+    def question(self, text):
+        self._new_day()
+        self.questions += 1
+        self.visit_questions += 1
+        key = " ".join(re.sub(r"[^a-z0-9' ]+", " ", text.lower()).split())
+        if key:
+            entry = self.asked.setdefault(key, [0, text])
+            entry[0] += 1
+            if text[:1].isupper() or not entry[1][:1].isupper():    # keep a nicely written version
+                entry[1] = text
+        self._changed()
+
+    def visit_over(self):
+        if self.visit_start is None:
+            return
+        secs = time.time() - self.visit_start
+        if self.visit_questions:
+            self.conversations += 1
+            if (self.visit_questions, secs) > (self.longest_questions, self.longest_secs):
+                self.longest_questions, self.longest_secs = self.visit_questions, round(secs, 1)
+        self.visit_start = None
+        self._changed()
+
+    def _changed(self):
+        top = sorted(self.asked.values(), key=lambda e: -e[0])[:5]
+        MONITOR.emit("stats", **{k: getattr(self, k) for k in self.COUNTS},
+                     top=[[text, n] for n, text in top if n >= 2])
+        try:
+            with open(self.path, "w") as f:
+                json.dump({"date": self.date, **{k: getattr(self, k) for k in self.COUNTS}}, f)
+        except OSError:
+            pass
 
 
 # ----------------------------------------------------------------------------
@@ -1392,7 +1462,9 @@ def run(args):
     ears = None if args.text else Ears(device=args.in_device)
     tracker = start_speaker_tracking(link, ears)
     MONITOR.emit("config", claude=CLAUDE_MODEL, whisper=WHISPER_MODEL.split("/")[-1],
-                 tracking=tracker is not None, radar=link.mode == "serial")
+                 tracking=tracker is not None, radar=link.mode == "serial", end_silence=END_SILENCE)
+    stats = DayStats(STATS_FILE)
+    stats._changed()
 
     link.send("EYES 0")
     link.send("STATE IDLE")
@@ -1409,6 +1481,7 @@ def run(args):
                 link.presence.clear()     # keyboard trigger is one-shot
         log("Visitor!")
         MONITOR.emit("visitor")
+        stats.visitor()
         brain.reset()
         link.send(f"LOOK {mode.look}")   # again, in case the ESP32 restarted since
         link.send("EYES 1")
@@ -1446,6 +1519,8 @@ def run(args):
                 break
             misses = 0
             wanted = mode_command(heard)
+            if not wanted:
+                stats.question(heard)
             if wanted:                       # "switch to presenter mode" etc. never goes to Claude
                 if wanted == mode.name:
                     speak_stream([f"I'm already in {wanted} mode."], mouth, link)
@@ -1458,6 +1533,7 @@ def run(args):
 
         speak_stream([random.choice(mode.goodbyes)], mouth, link)
         MONITOR.emit("bye")
+        stats.visit_over()
         link.send("STATE IDLE")
         link.send("EYES 0")
         # wait for the group to leave so the same people don't retrigger it right away

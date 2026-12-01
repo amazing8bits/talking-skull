@@ -32,7 +32,7 @@
     color: var(--text);
     font: 400 var(--fs)/1.35 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     display: grid;
-    grid-template-rows: auto 1fr auto;
+    grid-template-rows: auto auto 1fr auto;
     gap: 1.1em;
     padding: 1.1em 1.4em 1.2em;
     overflow: hidden;
@@ -134,6 +134,42 @@
   .meter b { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--cyan); transition: width 0.08s; }
   #s-servos .meter b { background: var(--red); transition: width 0.04s; }
 
+  /* ---------- today's stats ---------- */
+  #stats { display: grid; grid-template-columns: 1fr 1fr 1.2fr 2.6fr; gap: 0.7em; margin-top: -0.3em; }
+  .stat { display: flex; align-items: baseline; gap: 0.6em; padding: 0.45em 1em; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); min-width: 0; }
+  .stat b { font-size: 1.55em; font-weight: 800; color: var(--amber); font-variant-numeric: tabular-nums; white-space: nowrap; transition: color 0.3s, text-shadow 0.3s; }
+  .stat b.bump { color: #fff; text-shadow: 0 0 18px var(--amber); }
+  .stat span { color: var(--muted); font-size: 0.82em; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 600; white-space: nowrap; }
+  .stat small { color: var(--muted); font-weight: 500; font-size: 0.62em; }
+  .stat.top { flex-direction: row-reverse; justify-content: flex-end; }
+  .stat.top b { font-size: 1.2em; color: var(--cyan); overflow: hidden; text-overflow: ellipsis; min-width: 0; font-weight: 700; }
+  .stat.top b em { font-style: normal; color: var(--muted); font-weight: 600; margin-left: 0.4em; }
+
+  /* ---------- latency timeline under each reply ---------- */
+  .timeline { width: 100%; min-width: 19em; margin-top: 0.15em; font-size: 0.8em; color: var(--muted); }
+  .tl-head { text-align: right; margin-bottom: 0.3em; }
+  .tl-head b { color: var(--text); font-size: 1.15em; }
+  .tl-bar { display: flex; height: 0.7em; border-radius: 99px; overflow: hidden; gap: 2px; }
+  .tl-bar i { display: block; min-width: 3px; transition: flex-grow 0.4s; }
+  .tl-legend span { background: none; }
+  .tl-legend { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.15em 0.9em; margin-top: 0.3em; }
+  .tl-legend span::before { content: ""; display: inline-block; width: 0.65em; height: 0.65em; border-radius: 3px; margin-right: 0.35em; background: var(--c); vertical-align: -0.05em; }
+  .seg-speech { --c: var(--cyan); background: var(--c); }
+  .seg-pause { --c: rgba(63, 208, 255, 0.35); background: repeating-linear-gradient(45deg, rgba(63, 208, 255, 0.45) 0 4px, rgba(63, 208, 255, 0.15) 4px 8px); }
+  .seg-whisper { --c: var(--violet); background: var(--c); }
+  .seg-claude { --c: #e0d0ff; background: var(--c); }
+  .seg-voice { --c: var(--red); background: var(--c); }
+  .msg.skull.bob .seg-voice { --c: #ffcf6b; }
+
+  /* attract: today's numbers */
+  .bignums { display: flex; gap: 3.5em; justify-content: center; }
+  .bignums div { display: flex; flex-direction: column; align-items: center; }
+  .bignums b { font-size: 4.6em; line-height: 1; color: var(--amber); font-variant-numeric: tabular-nums; text-shadow: 0 0 30px rgba(255, 176, 32, 0.35); }
+  .bignums span { color: var(--muted); text-transform: uppercase; letter-spacing: 0.12em; font-weight: 700; font-size: 0.95em; margin-top: 0.4em; }
+  #as-top { font-size: 1.9em; max-width: 30em; color: var(--text); }
+  #as-top .tag { display: block; font-size: 0.5em; color: var(--cyan); text-transform: uppercase; letter-spacing: 0.12em; font-weight: 700; margin-bottom: 0.2em; }
+  #as-top em { font-style: normal; color: var(--muted); font-size: 0.7em; margin-left: 0.4em; }
+
   /* ---------- privacy line ---------- */
   .privacy { display: flex; align-items: center; gap: 0.6em; color: var(--muted); font-size: 0.86em; line-height: 1.3; }
   .privacy svg { width: 1.15em; height: 1.15em; flex: none; color: var(--green); }
@@ -188,6 +224,8 @@
     #radar-wrap { height: 60vh; flex: none; }
     #chat { max-height: 70vh; }
     footer { grid-template-columns: repeat(2, 1fr); }
+    #stats { grid-template-columns: 1fr 1fr; }
+    .bignums { gap: 1.5em; } .bignums b { font-size: 3em; }
     .step::after { display: none; }
     header { flex-wrap: wrap; }
     .slide { padding: 1.5em; } .how { grid-template-columns: 1fr 1fr; }
@@ -205,10 +243,19 @@
     <div class="chip" id="state"><span class="dot"></span><span id="state-name">Waiting for a visitor</span></div>
   </header>
 
+  <section id="stats" aria-label="Today at the skull">
+    <div class="stat"><b id="st-visitors">0</b><span>visitors today</span></div>
+    <div class="stat"><b id="st-convos">0</b><span>conversations</span></div>
+    <div class="stat"><b id="st-longest">–</b><span>longest chat</span></div>
+    <div class="stat top"><b id="st-top">nothing asked twice yet</b><span>most asked</span></div>
+  </section>
+
   <main>
     <section class="panel">
       <h2><span>What it senses</span><span class="hint">seen from above, you're at the bottom</span></h2>
-      <div id="radar-wrap"><canvas id="radar"></canvas></div>
+      <div id="radar-wrap">
+        <canvas id="radar"></canvas>
+      </div>
       <div class="legend">
         <span><i style="background:var(--amber)"></i>People the radar sees</span>
         <span><i style="background:var(--cyan)"></i>Where a voice is coming from</span>
@@ -244,6 +291,16 @@
           <li style="--c:var(--red)"><span class="n">6</span><h3>It moves</h3><p>A tiny ESP32 computer moves the jaw with every syllable and turns the head.</p></li>
         </ol>
         <div class="cta"><b>Try it:</b> step up and ask it anything</div>
+      </div>
+      <div class="slide" id="slide-stats">
+        <div class="kicker">Today at the skull</div>
+        <div class="bignums">
+          <div><b id="as-visitors">0</b><span>visitors greeted</span></div>
+          <div><b id="as-convos">0</b><span>conversations</span></div>
+          <div><b id="as-questions">0</b><span>questions answered</span></div>
+        </div>
+        <div id="as-top"></div>
+        <div class="cta"><b>Be next:</b> step up and say hello</div>
       </div>
       <div class="slide" id="slide-qr">
         <div class="qr"><svg viewBox="-2 -2 37 37" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges"><rect x="-2" y="-2" width="37" height="37" fill="#fff"/><path fill="#000" d="M0 0h7v1h-7zM9 0h1v1h-1zM12 0h3v1h-3zM17 0h4v1h-4zM23 0h1v1h-1zM26 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h3v1h-3zM12 1h1v1h-1zM15 1h1v1h-1zM17 1h2v1h-2zM23 1h2v1h-2zM26 1h1v1h-1zM32 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM8 2h1v1h-1zM10 2h1v1h-1zM13 2h2v1h-2zM19 2h2v1h-2zM24 2h1v1h-1zM26 2h1v1h-1zM28 2h3v1h-3zM32 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM9 3h1v1h-1zM12 3h2v1h-2zM16 3h1v1h-1zM18 3h2v1h-2zM22 3h1v1h-1zM24 3h1v1h-1zM26 3h1v1h-1zM28 3h3v1h-3zM32 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM10 4h1v1h-1zM12 4h4v1h-4zM17 4h1v1h-1zM19 4h1v1h-1zM24 4h1v1h-1zM26 4h1v1h-1zM28 4h3v1h-3zM32 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM14 5h3v1h-3zM19 5h1v1h-1zM21 5h2v1h-2zM24 5h1v1h-1zM26 5h1v1h-1zM32 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM24 6h1v1h-1zM26 6h7v1h-7zM9 7h3v1h-3zM14 7h1v1h-1zM16 7h3v1h-3zM1 8h3v1h-3zM5 8h2v1h-2zM10 8h2v1h-2zM13 8h1v1h-1zM15 8h4v1h-4zM21 8h4v1h-4zM30 8h2v1h-2zM0 9h4v1h-4zM7 9h2v1h-2zM10 9h2v1h-2zM16 9h1v1h-1zM19 9h2v1h-2zM23 9h1v1h-1zM26 9h2v1h-2zM29 9h2v1h-2zM32 9h1v1h-1zM3 10h2v1h-2zM6 10h3v1h-3zM10 10h5v1h-5zM17 10h1v1h-1zM21 10h3v1h-3zM26 10h4v1h-4zM31 10h2v1h-2zM2 11h3v1h-3zM7 11h2v1h-2zM11 11h2v1h-2zM14 11h2v1h-2zM19 11h1v1h-1zM22 11h1v1h-1zM26 11h2v1h-2zM29 11h1v1h-1zM31 11h2v1h-2zM2 12h1v1h-1zM4 12h4v1h-4zM10 12h2v1h-2zM15 12h2v1h-2zM18 12h1v1h-1zM22 12h3v1h-3zM28 12h2v1h-2zM31 12h2v1h-2zM1 13h1v1h-1zM4 13h1v1h-1zM9 13h4v1h-4zM19 13h1v1h-1zM21 13h1v1h-1zM24 13h1v1h-1zM27 13h1v1h-1zM31 13h1v1h-1zM1 14h1v1h-1zM3 14h1v1h-1zM6 14h1v1h-1zM9 14h2v1h-2zM13 14h2v1h-2zM19 14h3v1h-3zM26 14h1v1h-1zM28 14h3v1h-3zM0 15h6v1h-6zM7 15h1v1h-1zM9 15h1v1h-1zM11 15h2v1h-2zM14 15h1v1h-1zM16 15h2v1h-2zM20 15h2v1h-2zM25 15h2v1h-2zM30 15h1v1h-1zM0 16h3v1h-3zM4 16h1v1h-1zM6 16h3v1h-3zM11 16h1v1h-1zM14 16h2v1h-2zM20 16h3v1h-3zM25 16h2v1h-2zM28 16h1v1h-1zM30 16h1v1h-1zM3 17h1v1h-1zM8 17h2v1h-2zM13 17h4v1h-4zM18 17h1v1h-1zM20 17h1v1h-1zM22 17h5v1h-5zM28 17h2v1h-2zM31 17h2v1h-2zM1 18h1v1h-1zM3 18h1v1h-1zM6 18h5v1h-5zM12 18h1v1h-1zM15 18h3v1h-3zM20 18h1v1h-1zM22 18h1v1h-1zM24 18h5v1h-5zM30 18h2v1h-2zM1 19h4v1h-4zM7 19h1v1h-1zM13 19h1v1h-1zM16 19h1v1h-1zM19 19h1v1h-1zM22 19h4v1h-4zM28 19h1v1h-1zM31 19h2v1h-2zM1 20h1v1h-1zM3 20h2v1h-2zM6 20h1v1h-1zM9 20h1v1h-1zM12 20h2v1h-2zM20 20h3v1h-3zM27 20h1v1h-1zM29 20h4v1h-4zM0 21h4v1h-4zM5 21h1v1h-1zM7 21h3v1h-3zM12 21h2v1h-2zM15 21h3v1h-3zM19 21h3v1h-3zM23 21h1v1h-1zM25 21h2v1h-2zM32 21h1v1h-1zM2 22h3v1h-3zM6 22h2v1h-2zM9 22h1v1h-1zM12 22h3v1h-3zM17 22h2v1h-2zM21 22h1v1h-1zM23 22h5v1h-5zM29 22h1v1h-1zM31 22h2v1h-2zM1 23h2v1h-2zM7 23h2v1h-2zM10 23h1v1h-1zM13 23h2v1h-2zM16 23h3v1h-3zM26 23h1v1h-1zM29 23h1v1h-1zM0 24h1v1h-1zM2 24h1v1h-1zM5 24h3v1h-3zM9 24h1v1h-1zM13 24h1v1h-1zM15 24h5v1h-5zM22 24h1v1h-1zM24 24h5v1h-5zM31 24h2v1h-2zM8 25h1v1h-1zM11 25h2v1h-2zM17 25h1v1h-1zM19 25h3v1h-3zM24 25h1v1h-1zM28 25h2v1h-2zM0 26h7v1h-7zM10 26h6v1h-6zM19 26h2v1h-2zM23 26h2v1h-2zM26 26h1v1h-1zM28 26h1v1h-1zM0 27h1v1h-1zM6 27h1v1h-1zM8 27h2v1h-2zM14 27h1v1h-1zM20 27h5v1h-5zM28 27h3v1h-3zM32 27h1v1h-1zM0 28h1v1h-1zM2 28h3v1h-3zM6 28h1v1h-1zM9 28h4v1h-4zM14 28h1v1h-1zM16 28h1v1h-1zM18 28h11v1h-11zM30 28h1v1h-1zM0 29h1v1h-1zM2 29h3v1h-3zM6 29h1v1h-1zM8 29h3v1h-3zM13 29h1v1h-1zM18 29h1v1h-1zM20 29h2v1h-2zM23 29h1v1h-1zM27 29h1v1h-1zM31 29h2v1h-2zM0 30h1v1h-1zM2 30h3v1h-3zM6 30h1v1h-1zM8 30h4v1h-4zM17 30h1v1h-1zM20 30h1v1h-1zM22 30h1v1h-1zM26 30h2v1h-2zM0 31h1v1h-1zM6 31h1v1h-1zM8 31h1v1h-1zM10 31h1v1h-1zM16 31h2v1h-2zM19 31h2v1h-2zM22 31h7v1h-7zM32 31h1v1h-1zM0 32h7v1h-7zM9 32h1v1h-1zM11 32h1v1h-1zM13 32h1v1h-1zM15 32h1v1h-1zM17 32h1v1h-1zM19 32h1v1h-1zM21 32h1v1h-1zM23 32h1v1h-1zM25 32h1v1h-1zM28 32h1v1h-1zM30 32h1v1h-1z"/></svg></div>
@@ -316,6 +373,8 @@ const S = {
   jaw: 0, jawShown: 0,
   level: -90, levelAt: 0, speech: false,
   helloT: 0,
+  endSilence: 0.6,
+  stats: null,
 };
 const $ = (id) => document.getElementById(id);
 const now = () => performance.timeOrigin / 1000 + performance.now() / 1000;
@@ -337,7 +396,9 @@ function handle(ev) {
     case "hello": S.helloT = ev.t; clearChat(); break;
     case "config":
       $("models").textContent = `${ev.whisper} · ${ev.claude}`;
+      if (ev.end_silence !== undefined) S.endSilence = ev.end_silence;
       break;
+    case "stats": showStats(ev); break;
     case "mode": S.mode = ev.name; $("mode-name").textContent = MODE_NAMES[ev.name] || ev.name; break;
     case "state": setState(ev.state); break;
     case "presence": S.presence = ev.on; break;
@@ -392,7 +453,7 @@ function updateTracks(people) {
 }
 
 // ---------------------------------------------------------------- conversation
-let pendingEl = null, skullBubble = null, typing = [];
+let pendingEl = null, skullBubble = null, typing = [], lastHeard = null;
 function chatEl() { return $("chat"); }
 function clearChat() { chatEl().innerHTML = ""; pendingEl = skullBubble = null; typing = []; showEmpty(); }
 function showEmpty() {
@@ -421,6 +482,7 @@ function addHeard(ev, live) {
   if (ev.text && isPhantom(ev.text)) ev = { ...ev, text: "" };     // Whisper made it up from noise
   const text = ev.text ? clean(ev.text) : "";
   if (text) { openPair = { q: text, a: "", mode: S.mode }; pairs.push(openPair); if (pairs.length > 20) pairs.shift(); }
+  lastHeard = text ? ev : null;
   const m = document.createElement("div"); m.className = "msg visitor";
   const detail = ev.length ? `${ev.length.toFixed(1)} s of speech → text in ${ev.secs.toFixed(1)} s` : "typed";
   m.innerHTML = `<div class="who">Visitor <em>${detail}</em></div>` +
@@ -442,10 +504,14 @@ function addSay(ev, live) {
     const m = document.createElement("div"); m.className = "msg skull" + (bob ? " bob" : ""); m.dataset.mode = ev.mode;
     const meta = ev.wait ? `<em>first words after ${ev.wait.toFixed(1)} s</em>` : "";
     m.innerHTML = `<div class="who">${bob ? "Bob" : "Skull"} ${meta}</div><div class="bubble"></div>`;
+    if (ev.wait && lastHeard) m.appendChild(makeTimeline(lastHeard, ev.wait));
     append(m);
     skullBubble = m;
+    lastHeard = null;
   }
   skullBubble.dataset.end = ev.t + (ev.secs || 0);
+  const tl = skullBubble.querySelector(".timeline");
+  if (tl) growTimeline(tl, ev.secs || 0);
   const b = skullBubble.querySelector(".bubble");
   if (b.childNodes.length) b.appendChild(document.createTextNode(" "));
   const span = document.createElement("span");
@@ -456,6 +522,29 @@ function addSay(ev, live) {
     typeOut(span, ev.text, ev.secs || 2);
   } else span.textContent = ev.text;
   scrollDown();
+}
+
+// One reply's timeline: you talking, the pause that tells the skull you're done, Whisper, Claude until the first
+// words play, then the voice (which grows as each sentence is spoken).
+function makeTimeline(heard, wait) {
+  const spoke = heard.length ? Math.max(0.1, heard.length - S.endSilence) : 0;
+  const pause = heard.length ? S.endSilence : 0;
+  const segs = [["speech", "you talking", spoke], ["pause", "pause check", pause], ["whisper", "Whisper", heard.secs || 0],
+                ["claude", "Claude", wait], ["voice", "voice", 0]].filter(([, , v], i) => v > 0 || i === 4);
+  const gap = pause + (heard.secs || 0) + wait;
+  const el = document.createElement("div");
+  el.className = "timeline";
+  el.innerHTML = `<div class="tl-head">${heard.length ? "From your last word to its first:" : "Reply started after"} <b>${gap.toFixed(1)} s</b></div>` +
+    `<div class="tl-bar">${segs.map(([k, , v]) => `<i class="seg-${k}" data-k="${k}" style="flex-grow:${v}"></i>`).join("")}</div>` +
+    `<div class="tl-legend">${segs.map(([k, label, v]) => `<span class="seg-${k}" data-k="${k}">${label} ${v.toFixed(1)} s</span>`).join("")}</div>`;
+  el.dataset.voice = "0";
+  return el;
+}
+function growTimeline(el, secs) {
+  const v = +el.dataset.voice + secs;
+  el.dataset.voice = String(v);
+  el.querySelector('.tl-bar [data-k="voice"]').style.flexGrow = v;
+  el.querySelector('.tl-legend [data-k="voice"]').textContent = `voice ${v.toFixed(1)} s`;
 }
 
 // reveal the sentence word by word over the time it takes to say it
@@ -697,11 +786,40 @@ function drawSkull(x, y, s, deg, t) {
   ctx.restore();
 }
 
+// ---------------------------------------------------------------- today's stats
+function setNum(id, text) {
+  const el = $(id);
+  if (el.textContent === String(text)) return;
+  el.textContent = text;
+  el.classList.add("bump");
+  setTimeout(() => el.classList.remove("bump"), 700);
+}
+function topQuestion(st) {
+  const hit = (st.top || []).find(([text]) => !isPhantom(text));
+  return hit ? { text: clean(hit[0]), n: hit[1] } : null;
+}
+function showStats(st) {
+  S.stats = st;
+  setNum("st-visitors", st.visitors);
+  setNum("st-convos", st.conversations);
+  const lq = st.longest_questions;
+  $("st-longest").innerHTML = lq ? `${lq} question${lq === 1 ? "" : "s"} <small>${fmtDur(st.longest_secs)}</small>` : "–";
+  const top = topQuestion(st);
+  $("st-top").innerHTML = top ? `“${esc(top.text)}”<em>×${top.n}</em>` : "nothing asked twice yet";
+  $("as-visitors").textContent = st.visitors;
+  $("as-convos").textContent = st.conversations;
+  $("as-questions").textContent = st.questions;
+  $("as-top").innerHTML = top ? `<span class="tag">Most asked today</span>“${esc(top.text)}”<em>asked ${top.n} times</em>` : "";
+}
+function fmtDur(secs) {
+  return secs >= 90 ? `${Math.round(secs / 60)} min` : `${Math.round(secs)} s`;
+}
+
 // ---------------------------------------------------------------- attract mode
 // After ATTRACT_AFTER_S with nobody there, cycle: a past exchange, how it works, another exchange, the QR code.
 // Anyone the radar sees (or anything the skull does) brings the live view straight back.
 const ATTRACT_AFTER_S = 30, SLIDE_S = 11;
-const SLIDES = ["pair", "how", "pair", "qr"];
+const SLIDES = ["pair", "how", "stats", "pair", "qr"];
 const pairs = [];
 let openPair = null, lastActive = now(), attractOn = false, slideTimer = null, slideStep = 0, pairStep = 0;
 
@@ -726,6 +844,7 @@ function nextSlide() {
   for (let tries = 0; tries < SLIDES.length; tries++) {
     const kind = SLIDES[slideStep++ % SLIDES.length];
     if (kind === "pair" && !answered.length) continue;
+    if (kind === "stats" && !(S.stats && S.stats.visitors > 0)) continue;
     if (kind === "pair") {
       const p = answered[answered.length - 1 - (pairStep++ % answered.length)];   // newest first
       const a = p.a.length > 260 ? p.a.slice(0, p.a.lastIndexOf(" ", 255)) + "…" : p.a;

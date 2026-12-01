@@ -220,6 +220,8 @@ A screen next to the skull shows the audience what's going on inside it while it
   - **What it senses:** a top-down radar view with each person the radar sees, a cyan wedge with sound waves pointing at whoever is talking, red beams for where the head is looking, and a little skull that turns and opens its jaw along with the real one.
   - **Conversation:** what Whisper heard and how long that took, then the reply appearing word by word as the skull says it.
   - **The pipeline:** radar → mic array → Whisper → Claude → voice → servos, each with a one-line explanation, the active stage lit up, and live readings.
+  - **How fast it answers:** a timeline under each reply, from your last word to its first.
+  - **Today's numbers:** visitors greeted, conversations, the longest chat and the most-asked question.
 - **Check left and right:** the view is drawn from the audience's side, with the skull at the top facing you. Walk to your left in front of the skull: your dot should move left on the screen. If it moves the other way, press **M** once (the browser remembers).
 - **On another screen:** to show it on a tablet or a smart TV's browser instead, start `skull.py` with `--monitor-lan`. The log prints the address to open, and both devices must be on the same network.
 - **Head direction** comes from the ESP32's `HEAD` messages, so flash the current firmware. With older firmware, everything else still works.

@@ -65,6 +65,8 @@ While it runs, `skull.py` serves a live view of what's going on inside the skull
 - **What it senses:** a top-down radar view with the people the radar sees (and their trails), a cyan wedge with sound waves for the direction a voice is coming from, the person it decided is talking, and a little skull that turns with the real head and opens its jaw with the real jaw.
 - **Conversation:** what Whisper heard (and how long that took), and what the skull says, appearing word by word as it speaks, with how long Claude took to start answering.
 - **The pipeline:** radar → mic array → Whisper → Claude → voice → servos, with the active stage lit up and live readings (mic level, jaw opening, where the head points).
+- **Latency for each reply:** a stacked timeline under every answer: you talking, the pause that tells the skull you've finished (`END_SILENCE`), Whisper, Claude until the first words play, then the voice, headed by the gap from your last word to its first.
+- **Today's numbers:** visitors greeted, conversations, the longest chat and the most-asked question, in a strip under the title and on an attract-mode slide.
 
 ![The live monitor while the skull answers a visitor](../docs/images/live-monitor.jpg)
 
@@ -76,6 +78,7 @@ Made for a public booth:
 
 - **Filtered for a crowd.** Bad words in what visitors say are replaced with `#@$%!` (the skull's own lines get the same mask, just in case), and Whisper's stock phrases made up from noise ("Thanks for watching!", "Subtitles by…", "[Music]") aren't shown at all. The word list (`BAD`) and phrases (`PHANTOMS`) are near the top of the page's script.
 - **Attract mode.** After 30 s with nobody there (`ATTRACT_AFTER_S`), the page cycles through recent exchanges, a "How does a skull talk?" slide and a QR code to this repo. Anyone stepping into the radar zone brings the live view straight back. The QR code is an inline SVG for `https://github.com/amazing8bits/talking-skull`; regenerate it if the repo moves.
+- **Today's numbers survive a restart.** The counts (no words) are kept in `monitor_stats.json` (git-ignored) and start over each day; the most-asked questions are only kept in memory.
 - **Privacy line.** Always on screen: *the skull saves nothing you say, no recordings are kept, and your words go to Claude only to write the reply.* That's accurate: audio is only held in memory until Whisper transcribes it, nothing is written to disk, and the page only has the last few exchanges from `skull.py`'s memory (gone when it stops). The words themselves are sent to the Claude API, which is why the line doesn't promise more than the skull's side.
 
 ## Turning toward whoever is talking

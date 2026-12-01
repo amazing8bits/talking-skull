@@ -25,3 +25,4 @@ build/
 
 # Fusion 360 backups
 *.f3d.bak
+host/monitor_stats.json
