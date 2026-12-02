@@ -42,7 +42,7 @@ The ESP32 gets its power and serial link from the Mac mini's USB port, so the bu
 | — | Double-sided tape, cut into small strips | Holding the acrylic lenses to the eye displays |
 | — | High-temp hot glue sticks | Eye displays, brackets and jaw lever wrap |
 | — | Loctite | Securing the flanged bearings in the aluminum tube |
-| — | PLA filament | 3D-printed brackets (printed on an Elegoo Neptune 4 Max) |
+| — | PLA filament | 3D-printed brackets (printed on an Elegoo Neptune 4 Max). Files in [`cad/`](cad/) |
 
 ## Mechanical (jaw linkage)
 

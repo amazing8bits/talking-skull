@@ -4,7 +4,7 @@ An animatronic talking skull that notices people walking up, turns its head to l
 
 It was built into a plastic Halloween skeleton for trick-or-treaters on Halloween 2026, where it was a hit. Next stop: Maker Faire Philadelphia.
 
-> 🎬 A full build video is coming to YouTube, and the 3D-printable parts will be added to [`hardware/cad/`](hardware/cad/).
+> 🎬 A full build video is coming to YouTube. The 3D-printable parts are in [`hardware/cad/`](hardware/cad/).
 
 **Highlights**
 - **Notices you before you speak.** A 24 GHz mmWave radar tracks up to three people. When someone steps into range, the eyes wake up with a blink, the head turns to follow them, and the skull greets them.
@@ -44,7 +44,7 @@ The ESP32 handles real-time work: servos, eyes, radar. The Mac handles AI and au
 | [`host/`](host/) | Mac mini software: the conversation loop, setup script, login launcher |
 | [`firmware/skull_esp32/`](firmware/skull_esp32/) | ESP32-S3 Arduino sketch: servos, radar, eyes, USB serial link to the Mac |
 | [`hardware/`](hardware/) | Bill of materials, wiring and pinout, power |
-| [`hardware/cad/`](hardware/cad/) | 3D-printable parts (jaw servo bracket and others) |
+| [`hardware/cad/`](hardware/cad/) | 3D-printable parts: neck bracket (2 halves), jaw servo bracket, speaker bracket, as STL, STEP and Fusion 360 files |
 | [`tools/eyegen/`](tools/eyegen/) | Generator for the original eye artwork |
 | [`docs/build.md`](docs/build.md) | Step-by-step build guide: drivetrain, jaw, eyes, radar, audio, power, tuning and troubleshooting |
 | [`docs/`](docs/) | Diagrams, images and roadmap |
