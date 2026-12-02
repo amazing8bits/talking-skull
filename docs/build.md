@@ -2,7 +2,7 @@
 
 How the talking skull was put together, in roughly the order it was built. Part numbers are in [`hardware/BOM.md`](../hardware/BOM.md) and pin assignments in [`hardware/wiring.md`](../hardware/wiring.md).
 
-All the printed parts (neck bracket, jaw servo bracket, speaker bracket) were printed in **PLA** on an **Elegoo Neptune 4 Max**. The print files (STL, STEP and Fusion 360) are in [`hardware/cad/`](../hardware/cad/).
+The brackets were modeled in Fusion 360 from measurements taken with a digital caliper, and each took about a dozen revisions to fit. All the printed parts (neck bracket, jaw servo bracket, speaker bracket) were printed in **PLA** on an **Elegoo Neptune 4 Max**. The print files (STL, STEP and Fusion 360) are in [`hardware/cad/`](../hardware/cad/).
 
 The prop is built into an off-the-shelf plastic anatomical skeleton. The skull splits into screwed front and back halves, and the head sits on a neck post. Your skeleton will differ, so measure before cutting anything.
 
@@ -94,7 +94,7 @@ The HS-65MG micro servo opens the jaw through a short pushrod.
 ## 4. Speaker
 
 - **Speaker:** a Peerless PLS-P830983 2" full-range driver inside the skull, driven by a TPA3116D2 amp next to the Mac. The amp's speaker outputs are bridged, so never connect either speaker wire to ground.
-- **Speaker mounting:** the driver is screwed into a 3D-printed bracket with **M4 screws** into **M4 heat-set inserts**, pressed into the print with a soldering iron. A layer of **car-speaker sealing tape** (foam gasket) between the speaker and the bracket decouples it from the skull, so the plastic doesn't buzz or rattle along with it.
+- **Speaker mounting:** the bracket is a very snug fit in the opening in the back of the skull, with a little hot glue to keep it in place. The driver is screwed into the bracket with **M4 screws** into **M4 heat-set inserts**, pressed into the print with a soldering iron. A layer of **car-speaker sealing tape** (foam gasket) between the speaker and the bracket decouples it from the skull, so the plastic doesn't buzz or rattle along with it.
 
 ![Speaker in its bracket and the TPA3116D2 amp](images/speaker-and-amp.jpg)
 
@@ -127,7 +127,7 @@ The HS-488HB sits in the upper spine and turns the head through a 1/4" rod that 
 5. At the top: slide the **clamping collar** onto the rod where it comes out of the tube, rest it on the top bearing, and tighten it. The collar carries the head's weight, so the servo and coupler never do.
 6. **Spin test:** turn the rod by hand. If it spins freely, the collar is only touching the bearing's inner race and you're done. If it drags, the collar is rubbing the bearing's outer race or flange, and you need a thin spacer that only touches the inner race (a 3D-printed ring works). On this build it spun freely with no spacer.
 7. Inside the skull, fix the **set-screw hub** to the rod above the skull post, leaving a clear gap above the post. Bolt the 5-hole **square beam** to the hub with **two M4 screws through holes 2 and 4** of the beam.
-8. The beam is sandwiched in a **two-piece 3D-printed neck bracket** in the base of the skull. One bracket half has **two M4 heat-set inserts**. Two M4 screws pass through the other half, through **holes 1 and 5** of the beam, and into those inserts, clamping the beam between the halves. The bracket is shaped to fit tightly around the plastic bosses inside the skull, so it's **held by friction alone**, with no glue or screws into the skull.
+8. The beam is sandwiched in a **two-piece 3D-printed neck bracket** in the base of the skull. One bracket half has **two M4 heat-set inserts**. Two M4 screws pass through the other half, through **holes 1 and 5** of the beam, and into those inserts, clamping the beam between the halves. The bracket is shaped to fit tightly around the plastic bosses inside the skull, so it's **held by friction alone**, with no glue or screws into the skull. Don't glue it: it needs a little wiggle room while you assemble the head.
    The chain runs servo hub → square beam → bracket → skull, so the skull turns with the rod.
 9. **Wrench access:** with the skull closed you can't reach those two bracket screws, so **drill two holes in the back of the skull**, lined up with the screws, big enough for an Allen key. Then you can tighten or loosen the bracket without opening the head.
 

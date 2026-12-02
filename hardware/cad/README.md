@@ -37,7 +37,17 @@ All four parts used the same settings (Elegoo Slicer's *0.20mm Standard* profile
 | Brim | Outer only |
 | Filament | Elegoo PLA, 220 °C nozzle, 60 °C bed |
 
-Each part was printed in the same orientation it has in the STL and STEP files. For stronger parts, raise the walls to 3–4, especially around the heat-set insert holes.
+Each part was printed in the same orientation it has in the STL and STEP files.
+
+## How the brackets were designed and mounted
+
+The brackets were modeled from measurements taken inside the skull with a **digital caliper**, then printed, test-fitted and adjusted. Each bracket took **about a dozen design revisions** to get right.
+
+The inside of the skull is curved, and the brackets are flat-sided, so they don't follow the curves and there are gaps in places. Each one is held a different way:
+
+- **Jaw servo bracket:** two M2.6 × 10 mm self-tapping screws driven up from the roof of the mouth, plus hot glue to fill the gaps.
+- **Speaker bracket:** a very snug fit in the opening, with a little hot glue to keep it in place.
+- **Neck bracket:** the two halves screw to each other around the square beam. The assembly is held in the skull **only by friction against the plastic bosses**. It isn't glued, because it needs a little wiggle room while you assemble the head.
 
 ## Fitting a different skeleton
 
