@@ -19,7 +19,25 @@ The two neck bracket halves clamp the goBILDA square beam between them and press
 |---|---|---|
 | [`stl/`](stl/) | STL | Print the parts in any slicer |
 | [`step/`](step/) | STEP | Open and modify the parts in any CAD program (FreeCAD, Onshape, Fusion, SolidWorks…) |
+| [`3mf/`](3mf/) | 3MF slicer project | Print exactly as I did: each part already oriented on the bed with the settings below (made in Elegoo Slicer; also opens in OrcaSlicer and Bambu Studio) |
 | [`f3d/`](f3d/) | Fusion 360 archive | Open the full Fusion design with its sketches and history, to resize a part for a different skeleton |
+
+## Print settings
+
+All four parts used the same settings (Elegoo Slicer's *0.20mm Standard* profile for the Neptune 4 Max):
+
+| Setting | Value |
+|---|---|
+| Nozzle | 0.4 mm |
+| Layer height | 0.2 mm |
+| Walls | 2 |
+| Top / bottom layers | 5 / 4 |
+| Infill | 15 %, cubic |
+| Supports | On: tree supports, auto |
+| Brim | Outer only |
+| Filament | Elegoo PLA, 220 °C nozzle, 60 °C bed |
+
+Each part was printed in the same orientation it has in the STL and STEP files. For stronger parts, raise the walls to 3–4, especially around the heat-set insert holes.
 
 ## Fitting a different skeleton
 
